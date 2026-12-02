@@ -62,6 +62,8 @@ public class ClientPlayerTickManager {
    public static void tick() {
       GoManager.INSTANCE.tick();
       AutoWalkScanner.INSTANCE.tick();
+      // §36 错误方块延迟破坏：整块遍历真的空转时立即提升；否则等满 60 tick
+      BreakUtils.INSTANCE.promoteDeferredBreaks(PRINT.wasIterationIdle());
       if (!InventoryUtils.isOpenHandler && !InventoryUtils.switchItem() && !BreakUtils.INSTANCE.isNeedHandle() && !EatUtils.isBusy()) {
          if (!ActionManager.INSTANCE.sendQueue(mc.player).isWaiting()) {
             if (Configs.Core.LAG_CHECK.getBooleanValue()) {

@@ -240,7 +240,7 @@ public class InventoryUtils {
       } else {
          boolean b = fi.dy.masa.malilib.util.InventoryUtils.areStacksEqualIgnoreNbt(stackReference, player.getMainHandItem());
          if (b) {
-            return false;
+            return true;
          } else {
             int slot = fi.dy.masa.malilib.util.InventoryUtils.findSlotWithItem(player.inventoryMenu, stackReference, true);
             if (slot != -1) {

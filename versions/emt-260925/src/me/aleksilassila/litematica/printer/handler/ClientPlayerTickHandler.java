@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import lombok.Generated;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.IterationOrderType;
+import me.aleksilassila.litematica.printer.enums.MineSelectionType;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.enums.WorkingModeType;
 import me.aleksilassila.litematica.printer.go.GhastFlyer;
@@ -49,6 +50,10 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
    private final AtomicReference<Boolean> skipIteration = new AtomicReference<>(false);
    private final Queue<GuiBlockInfo> guiQueue = new ConcurrentLinkedQueue<>();
    private Iterator<BlockPos> cachedIterator = null;
+   @Nullable
+   private PrinterBox cachedIteratorBox = null;
+   private static final int TRAVERSAL_STARVE_LIMIT_TICKS = 10;
+   private int traversalStarveTicks = 0;
    private int lastSweptY = Integer.MIN_VALUE;
    private int expandRange = -1;
    private static final int MAX_IDLE_BACKOFF_TICKS = 10;
@@ -75,18 +80,19 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
    @Nullable
    private BlockPos prevPlayerBlockPos = null;
    private boolean lastExecuteConsumedQuota = true;
+   private boolean lastIterationIdle = false;
    private long lastTickTime = -1L;
    private int renderIndex = 0;
    private int guiCacheTicks;
+   private static long tickBudgetDeadlineNanos;
+   private static long tickBudgetTick = Long.MIN_VALUE;
 
-   protected ClientPlayerTickHandler(
-      String id, @Nullable PrintModeType printMode, @Nullable ConfigBoolean enableConfig, @Nullable ConfigOptionList selectionType, boolean useBox
-   ) {
-      this.id = id;
-      this.printMode = printMode;
-      this.enableConfig = enableConfig;
-      this.selectionType = selectionType;
-      this.boxRef = useBox ? new AtomicReference<>() : null;
+   protected ClientPlayerTickHandler(String var1, @Nullable PrintModeType var2, @Nullable ConfigBoolean var3, @Nullable ConfigOptionList var4, boolean var5) {
+      this.id = var1;
+      this.printMode = var2;
+      this.enableConfig = var3;
+      this.selectionType = var4;
+      this.boxRef = var5 ? new AtomicReference<>() : null;
       this.updateVariables();
    }
 
@@ -102,6 +108,7 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
    }
 
    public void tick() {
+      this.lastIterationIdle = false;
       if (this.guiCacheTicks > 0) {
          this.guiCacheTicks--;
       } else {
@@ -109,14 +116,14 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
          this.renderIndex = 0;
       }
 
-      int tickInterval = this.getTickInterval();
-      if (tickInterval > 0) {
-         long currentTickTime = ClientPlayerTickManager.getCurrentHandlerTime();
-         if (this.lastTickTime != -1L && currentTickTime - this.lastTickTime < (long)tickInterval) {
+      int var1 = this.getTickInterval();
+      if (var1 > 0) {
+         long var2 = ClientPlayerTickManager.getCurrentHandlerTime();
+         if (this.lastTickTime != -1L && var2 - this.lastTickTime < (long)var1) {
             return;
          }
 
-         this.lastTickTime = currentTickTime;
+         this.lastTickTime = var2;
       }
 
       if (!isPrinterEnable()) {
@@ -130,6 +137,7 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
          if (this.mc != null && this.level != null && this.player != null && this.connection != null && this.gameMode != null && this.gameType != null) {
             this.updateBox();
             if (!this.idleBackoffEnabled() || !this.shouldSkipForIdleBackoff()) {
+               beginTickBudget();
                this.preprocess();
                if (!this.iterateBlocks()) {
                   this.lastPos = null;
@@ -143,104 +151,96 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
 
    private void updateBox() {
       if (this.boxRef != null) {
-         BlockPos eyePos = new BlockPos(
+         BlockPos var1 = new BlockPos(
             new Vec3i((int)Math.round(this.player.getX()), (int)Math.round(this.player.getEyeY()), (int)Math.round(this.player.getZ()))
          );
-         PrinterBox box = this.boxRef.get();
-         int currentRange = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue() ? (int)PlayerUtils.getInteractionRange(5.0) : getWorkRange();
-         boolean fastDirectionalPrint = Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.getPrintMode() == PrintModeType.PRINTER;
-         boolean adaptive = Configs.Core.MOVE_ADAPTIVE_ITERATION.getBooleanValue() && this.getPrintMode() == PrintModeType.MINE || fastDirectionalPrint;
-         if (fastDirectionalPrint && this.player.getDeltaMovement().length() * 20.0 < 14.0) {
-            adaptive = false;
+         PrinterBox var2 = this.boxRef.get();
+         int var3 = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue() ? (int)PlayerUtils.getInteractionRange(5.0) : getWorkRange();
+         boolean var4 = Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.getPrintMode() == PrintModeType.PRINTER;
+         boolean var5 = Configs.Core.MOVE_ADAPTIVE_ITERATION.getBooleanValue() && this.getPrintMode() == PrintModeType.MINE || var4;
+         if (var4 && this.player.getDeltaMovement().length() * 20.0 < 14.0) {
+            var5 = false;
          }
 
-         int dominantAxis = -1;
-         int dominantSign = 1;
-         if (adaptive && this.prevPlayerBlockPos != null) {
-            int dx = eyePos.getX() - this.prevPlayerBlockPos.getX();
-            int dy = eyePos.getY() - this.prevPlayerBlockPos.getY();
-            int dz = eyePos.getZ() - this.prevPlayerBlockPos.getZ();
-            int adx = Math.abs(dx);
-            int ady = Math.abs(dy);
-            int adz = Math.abs(dz);
-            if (adx >= ady && adx >= adz) {
-               dominantAxis = 0;
-               dominantSign = dx >= 0 ? 1 : -1;
-            } else if (ady >= adz) {
-               dominantAxis = 1;
-               dominantSign = dy >= 0 ? 1 : -1;
+         byte var6 = -1;
+         int var7 = 1;
+         if (var5 && this.prevPlayerBlockPos != null) {
+            int var8 = var1.getX() - this.prevPlayerBlockPos.getX();
+            int var9 = var1.getY() - this.prevPlayerBlockPos.getY();
+            int var10 = var1.getZ() - this.prevPlayerBlockPos.getZ();
+            int var11 = Math.abs(var8);
+            int var12 = Math.abs(var9);
+            int var13 = Math.abs(var10);
+            if (var11 >= var12 && var11 >= var13) {
+               var6 = 0;
+               var7 = var8 >= 0 ? 1 : -1;
+            } else if (var12 >= var13) {
+               var6 = 1;
+               var7 = var9 >= 0 ? 1 : -1;
             } else {
-               dominantAxis = 2;
-               dominantSign = dz >= 0 ? 1 : -1;
+               var6 = 2;
+               var7 = var10 >= 0 ? 1 : -1;
             }
 
-            if (adx == 0 && ady == 0 && adz == 0) {
-               dominantAxis = -1;
+            if (var11 == 0 && var12 == 0 && var13 == 0) {
+               var6 = -1;
             }
          }
 
-         if (fastDirectionalPrint && adaptive && dominantAxis < 0) {
-            double dxMotion = this.player.getDeltaMovement().x;
-            double dyMotion = this.player.getDeltaMovement().y;
-            double dzMotion = this.player.getDeltaMovement().z;
-            double axMotion = Math.abs(dxMotion);
-            double ayMotion = Math.abs(dyMotion);
-            double azMotion = Math.abs(dzMotion);
-            if (axMotion >= ayMotion && axMotion >= azMotion) {
-               dominantAxis = 0;
-               dominantSign = dxMotion >= 0.0 ? 1 : -1;
-            } else if (ayMotion >= azMotion) {
-               dominantAxis = 1;
-               dominantSign = dyMotion >= 0.0 ? 1 : -1;
+         if (var4 && var5 && var6 < 0) {
+            double var21 = this.player.getDeltaMovement().x;
+            double var25 = this.player.getDeltaMovement().y;
+            double var27 = this.player.getDeltaMovement().z;
+            double var14 = Math.abs(var21);
+            double var16 = Math.abs(var25);
+            double var18 = Math.abs(var27);
+            if (var14 >= var16 && var14 >= var18) {
+               var6 = 0;
+               var7 = var21 >= 0.0 ? 1 : -1;
+            } else if (var16 >= var18) {
+               var6 = 1;
+               var7 = var25 >= 0.0 ? 1 : -1;
             } else {
-               dominantAxis = 2;
-               dominantSign = dzMotion >= 0.0 ? 1 : -1;
+               var6 = 2;
+               var7 = var27 >= 0.0 ? 1 : -1;
             }
          }
 
-         this.playerMovedThisTick = this.prevPlayerBlockPos != null && !this.prevPlayerBlockPos.equals(eyePos);
-         this.prevPlayerBlockPos = eyePos;
-         boolean needRebuild = box == null
-            || !box.equals(this.lastBox)
-            || this.lastPos == null
-            || this.expandRange != currentRange
-            || !this.lastPos.closerThan(eyePos, 0.4);
-         if (adaptive && dominantAxis >= 0 && this.lastPos != null) {
-            int moved = dominantAxis == 0
-               ? eyePos.getX() - this.lastPos.getX()
-               : (dominantAxis == 1 ? eyePos.getY() - this.lastPos.getY() : eyePos.getZ() - this.lastPos.getZ());
-            if ((double)Math.abs(moved) > (double)currentRange * 0.5) {
-               needRebuild = true;
+         this.playerMovedThisTick = this.prevPlayerBlockPos != null && !this.prevPlayerBlockPos.equals(var1);
+         this.prevPlayerBlockPos = var1;
+         boolean var22 = var2 == null || !var2.equals(this.lastBox) || this.lastPos == null || this.expandRange != var3 || !this.lastPos.closerThan(var1, 0.4);
+         if (var5 && var6 >= 0 && this.lastPos != null) {
+            int var23 = var6 == 0 ? var1.getX() - this.lastPos.getX() : (var6 == 1 ? var1.getY() - this.lastPos.getY() : var1.getZ() - this.lastPos.getZ());
+            if ((double)Math.abs(var23) > (double)var3 * 0.5) {
+               var22 = true;
             }
          }
 
-         if (needRebuild) {
-            this.lastPos = eyePos;
-            this.expandRange = currentRange;
-            if (adaptive && dominantAxis >= 0 && Configs.Core.MOTION_AHEAD.getIntegerValue() > 0) {
-               box = this.buildMotionBox(eyePos, this.expandRange, dominantAxis, dominantSign, Configs.Core.MOTION_AHEAD.getIntegerValue());
+         if (var22) {
+            this.lastPos = var1;
+            this.expandRange = var3;
+            if (var5 && var6 >= 0 && Configs.Core.MOTION_AHEAD.getIntegerValue() > 0) {
+               var2 = this.buildMotionBox(var1, this.expandRange, var6, var7, Configs.Core.MOTION_AHEAD.getIntegerValue());
             } else {
-               box = new PrinterBox(eyePos).expand(this.expandRange, this.expandRange, this.expandRange);
+               var2 = new PrinterBox(var1).expand(this.expandRange, this.expandRange, this.expandRange);
             }
 
-            this.lastBox = box;
-            this.boxRef.set(box);
-            box.iterationMode = (IterationOrderType)Configs.Core.ITERATION_ORDER.getOptionListValue();
-            box.xIncrement = !Configs.Core.X_REVERSE.getBooleanValue();
-            box.yIncrement = !Configs.Core.Y_REVERSE.getBooleanValue();
-            box.zIncrement = !Configs.Core.Z_REVERSE.getBooleanValue();
-            if (adaptive && dominantAxis >= 0) {
-               IterationOrderType.Axis primary = dominantAxis == 0
-                  ? IterationOrderType.Axis.X
-                  : (dominantAxis == 1 ? IterationOrderType.Axis.Y : IterationOrderType.Axis.Z);
-               box.iterationMode = IterationOrderType.primaryFirst(box.iterationMode, primary);
-               boolean fromFront = dominantSign <= 0;
-               if (dominantAxis == 0) {
-                  box.xIncrement = fromFront;
-               } else if (dominantAxis == 1) {
-                  box.yIncrement = fromFront;
+            this.lastBox = var2;
+            this.boxRef.set(var2);
+            var2.iterationMode = (IterationOrderType)Configs.Core.ITERATION_ORDER.getOptionListValue();
+            var2.xIncrement = !Configs.Core.X_REVERSE.getBooleanValue();
+            var2.yIncrement = !Configs.Core.Y_REVERSE.getBooleanValue();
+            var2.zIncrement = !Configs.Core.Z_REVERSE.getBooleanValue();
+            if (var5 && var6 >= 0) {
+               IterationOrderType.Axis var24 = var6 == 0 ? IterationOrderType.Axis.X : (var6 == 1 ? IterationOrderType.Axis.Y : IterationOrderType.Axis.Z);
+               var2.iterationMode = IterationOrderType.primaryFirst(var2.iterationMode, var24);
+               boolean var26 = var7 <= 0;
+               if (var6 == 0) {
+                  var2.xIncrement = var26;
+               } else if (var6 == 1) {
+                  var2.yIncrement = var26;
                } else {
-                  box.zIncrement = fromFront;
+                  var2.zIncrement = var26;
                }
             }
 
@@ -251,158 +251,165 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       }
    }
 
-   private PrinterBox buildMotionBox(BlockPos eye, int range, int dominantAxis, int sign, int ahead) {
-      int xe = eye.getX();
-      int ye = eye.getY();
-      int ze = eye.getZ();
-      int minX = xe - range;
-      int maxX = xe + range;
-      int minY = ye - range;
-      int maxY = ye + range;
-      int minZ = ze - range;
-      int maxZ = ze + range;
-      if (dominantAxis == 0) {
-         if (sign > 0) {
-            maxX += ahead;
+   private PrinterBox buildMotionBox(BlockPos var1, int var2, int var3, int var4, int var5) {
+      int var6 = var1.getX();
+      int var7 = var1.getY();
+      int var8 = var1.getZ();
+      int var9 = var6 - var2;
+      int var10 = var6 + var2;
+      int var11 = var7 - var2;
+      int var12 = var7 + var2;
+      int var13 = var8 - var2;
+      int var14 = var8 + var2;
+      if (var3 == 0) {
+         if (var4 > 0) {
+            var10 += var5;
          } else {
-            minX -= ahead;
+            var9 -= var5;
          }
-      } else if (dominantAxis == 1) {
-         if (sign > 0) {
-            maxY += ahead;
+      } else if (var3 == 1) {
+         if (var4 > 0) {
+            var12 += var5;
          } else {
-            minY -= ahead;
+            var11 -= var5;
          }
-      } else if (sign > 0) {
-         maxZ += ahead;
+      } else if (var4 > 0) {
+         var14 += var5;
       } else {
-         minZ -= ahead;
+         var13 -= var5;
       }
 
-      return new PrinterBox(minX, minY, minZ, maxX, maxY, maxZ);
+      return new PrinterBox(var9, var11, var13, var10, var12, var14);
    }
 
    private boolean iterateBlocks() {
       if (this.boxRef != null && this.canExecute()) {
-         PrinterBox box = this.boxRef.get();
-         if (box != null && this.canIterate()) {
-            if (this.cachedIterator == null) {
-               this.cachedIterator = box.iterator();
+         PrinterBox var1 = this.boxRef.get();
+         if (var1 != null && this.canIterate()) {
+            if (this.cachedIterator == null || this.cachedIteratorBox == null || !this.cachedIteratorBox.equals(var1)) {
+               this.cachedIterator = var1.iterator();
+               this.cachedIteratorBox = var1;
                this.lastSweptY = Integer.MIN_VALUE;
             }
 
-            int maxExecs = this.getMaxExecutions();
-            int timeLimit = this.getIterationTimeLimit();
-            boolean debugMode = Configs.Core.DEBUG_OUTPUT.getBooleanValue();
-            boolean isSchematic = this.isSchematicHandler();
-            long startTime = timeLimit > 0 ? System.nanoTime() : 0L;
-            long timeLimitNanos = (long)timeLimit * 1000000L;
-            int checkInterval = 10;
-            int iterCount = 0;
+            int var2 = this.getMaxExecutions();
+            int var3 = this.getIterationTimeLimit();
+            boolean var4 = Configs.Core.DEBUG_OUTPUT.getBooleanValue();
+            boolean var5 = this.isSchematicHandler();
+            long var6 = getTickBudgetDeadlineNanos();
+            byte var8 = 10;
+            int var9 = 0;
             this.skipIteration.set(false);
             this.guiQueue.clear();
             this.renderIndex = 0;
-            int execCount = this.processFastRetry(maxExecs, this.skipIteration);
-            if (this.skipIteration.get()) {
+            int var10 = 0;
+            int var11 = 0;
+            boolean var12 = false;
+            boolean var13 = var2 > 0 && this.traversalStarveTicks >= 10;
+            if (!var13) {
+               var10 = this.processFastRetry(var2, this.skipIteration);
+               if (this.skipIteration.get()) {
+                  this.stopIteration(true);
+                  return true;
+               }
+            }
+
+            this.traversalStarveTicks = 0;
+            var11 = var10;
+            if (!var13 && (var2 <= 0 || var10 < var2)) {
+               int var14 = this.processTargetedScan(var2 <= 0 ? -1 : var2 - var10, this.skipIteration);
+               if (var14 > 0) {
+                  var10 += var14;
+                  var11 += var14;
+               }
+
+               if (this.skipIteration.get()) {
+                  this.stopIteration(true);
+                  return true;
+               }
+            }
+
+            var12 = var10 > 0;
+            if (var2 > 0 && var10 >= var2) {
+               this.traversalStarveTicks++;
                this.stopIteration(true);
                return true;
             } else {
-               int workCandidates = execCount;
-               if (maxExecs <= 0 || execCount < maxExecs) {
-                  int targeted = this.processTargetedScan(maxExecs <= 0 ? -1 : maxExecs - execCount, this.skipIteration);
-                  if (targeted > 0) {
-                     execCount += targeted;
-                     workCandidates += targeted;
-                  }
+               while (this.cachedIterator.hasNext()) {
+                  if (!this.skipIteration.get() && !ActionManager.INSTANCE.needWaitModifyLook) {
+                     BlockPos var18 = this.cachedIterator.next();
+                     if (var18 == null) {
+                        continue;
+                     }
 
-                  if (this.skipIteration.get()) {
-                     this.stopIteration(true);
-                     return true;
-                  }
-               }
-
-               if (maxExecs > 0 && execCount >= maxExecs) {
-                  this.stopIteration(true);
-                  return true;
-               } else {
-                  while (this.cachedIterator.hasNext()) {
-                     if (!this.skipIteration.get() && !ActionManager.INSTANCE.needWaitModifyLook) {
-                        BlockPos pos = this.cachedIterator.next();
-                        if (pos == null) {
-                           continue;
-                        }
-
-                        if (timeLimit > 0
-                           && pos.getY() != this.lastSweptY
-                           && this.lastSweptY != Integer.MIN_VALUE
-                           && System.nanoTime() - startTime >= timeLimitNanos) {
-                           this.stopIteration(true);
-                           return true;
-                        }
-
-                        this.lastSweptY = pos.getY();
-                        if (timeLimit > 0) {
-                           if (++iterCount % checkInterval == 0 && System.nanoTime() - startTime >= timeLimitNanos) {
-                              this.stopIteration(true);
-                              return true;
-                           }
-                        }
-
-                        if (!PlayerUtils.canInteracted(pos)
-                           || !this.isWithinWorkRange(pos)
-                           || this.shouldSkipFromScan(pos)) {
-                           continue;
-                        }
-
-                        if (debugMode) {
-                           GuiBlockInfo gui = isSchematic
-                              ? new GuiBlockInfo(this.level, SchematicWorldHandler.getSchematicWorld(), pos)
-                              : new GuiBlockInfo(this.level, null, pos);
-                           gui.interacted = true;
-                           gui.posInSelectionRange = true;
-                           gui.execute = !this.isOnCooldown(pos) && this.canProcessPos(pos);
-                           this.addGuiInfo(gui);
-                        }
-
-                        if (this.isVerifiedNoWork(pos)) {
-                           continue;
-                        }
-
-                        workCandidates++;
-                        if (this.isOnCooldown(pos) || !this.canProcessPos(pos)) {
-                           continue;
-                        }
-
-                        this.lastExecuteConsumedQuota = true;
-                        this.executeIteration(pos, this.skipIteration);
-                        if (!this.skipIteration.get()) {
-                           if (maxExecs <= 0 || !this.lastExecuteConsumedQuota || ++execCount < maxExecs) {
-                              continue;
-                           }
-                        }
-
+                     if (var6 > 0L && var18.getY() != this.lastSweptY && this.lastSweptY != Integer.MIN_VALUE && System.nanoTime() >= var6) {
                         this.stopIteration(true);
                         return true;
                      }
 
+                     this.lastSweptY = var18.getY();
+                     if (var6 > 0L) {
+                        if (++var9 % var8 == 0 && System.nanoTime() >= var6) {
+                           this.stopIteration(true);
+                           return true;
+                        }
+                     }
+
+                     if (!PlayerUtils.canInteracted(var18) || !this.isWithinWorkRange(var18) || this.shouldSkipFromScan(var18)) {
+                        continue;
+                     }
+
+                     if (var4) {
+                        GuiBlockInfo var15 = var5
+                           ? new GuiBlockInfo(this.level, SchematicWorldHandler.getSchematicWorld(), var18)
+                           : new GuiBlockInfo(this.level, null, var18);
+                        var15.interacted = true;
+                        var15.posInSelectionRange = true;
+                        var15.execute = !this.isOnCooldown(var18) && this.canProcessPos(var18);
+                        this.addGuiInfo(var15);
+                     }
+
+                     if (this.isVerifiedNoWork(var18)) {
+                        continue;
+                     }
+
+                     var11++;
+                     if (this.isOnCooldown(var18) || !this.canProcessPos(var18)) {
+                        continue;
+                     }
+
+                     this.lastExecuteConsumedQuota = true;
+                     this.executeIteration(var18, this.skipIteration);
+                     var12 |= this.lastExecuteConsumedQuota;
+                     if (!this.skipIteration.get()) {
+                        if (var2 <= 0 || !this.lastExecuteConsumedQuota || ++var10 < var2) {
+                           continue;
+                        }
+                     }
+
                      this.stopIteration(true);
                      return true;
                   }
 
-                  this.cachedIterator = null;
-                  this.stopIteration(false);
-                  if (this.idleBackoffEnabled()) {
-                     if (this.playerMovedThisTick) {
-                        this.idleBackoffTicks = 1;
-                        this.nextScanAllowedAt = -1L;
-                     } else {
-                        this.idleBackoffTicks = workCandidates == 0 ? Math.min(this.idleBackoffTicks * 2, 10) : 1;
-                        this.nextScanAllowedAt = ClientPlayerTickManager.getCurrentHandlerTime() + (long)this.idleBackoffTicks;
-                     }
-                  }
-
-                  return false;
+                  this.stopIteration(true);
+                  return true;
                }
+
+               this.cachedIterator = null;
+               this.cachedIteratorBox = null;
+               this.lastIterationIdle = !var12;
+               this.stopIteration(false);
+               if (this.idleBackoffEnabled()) {
+                  if (this.playerMovedThisTick) {
+                     this.idleBackoffTicks = 1;
+                     this.nextScanAllowedAt = -1L;
+                  } else {
+                     this.idleBackoffTicks = var11 == 0 ? Math.min(this.idleBackoffTicks * 2, 10) : 1;
+                     this.nextScanAllowedAt = ClientPlayerTickManager.getCurrentHandlerTime() + (long)this.idleBackoffTicks;
+                  }
+               }
+
+               return false;
             }
          } else {
             return false;
@@ -412,18 +419,18 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       }
    }
 
-   protected void stopIteration(boolean interrupt) {
+   protected void stopIteration(boolean var1) {
    }
 
    protected boolean isSchematicHandler() {
       return false;
    }
 
-   protected boolean isVerifiedNoWork(BlockPos pos) {
+   protected boolean isVerifiedNoWork(BlockPos var1) {
       return false;
    }
 
-   protected boolean shouldSkipFromScan(BlockPos pos) {
+   protected boolean shouldSkipFromScan(BlockPos var1) {
       return false;
    }
 
@@ -431,7 +438,7 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       return false;
    }
 
-   protected int processFastRetry(int maxExecs, AtomicReference<Boolean> skipIteration) {
+   protected int processFastRetry(int var1, AtomicReference<Boolean> var2) {
       return 0;
    }
 
@@ -439,15 +446,19 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       return false;
    }
 
-   protected int processTargetedScan(int remainingExecs, AtomicReference<Boolean> skipIteration) {
+   public boolean wasIterationIdle() {
+      return this.lastIterationIdle;
+   }
+
+   protected int processTargetedScan(int var1, AtomicReference<Boolean> var2) {
       return 0;
    }
 
    private boolean shouldSkipForIdleBackoff() {
       if (!this.hasUrgentRetries() && !this.playerMovedThisTick) {
-         long revision = SchematicStateCache.INSTANCE.getRevision();
-         if (revision != this.lastSeenCacheRevision) {
-            this.lastSeenCacheRevision = revision;
+         long var1 = SchematicStateCache.INSTANCE.getRevision();
+         if (var1 != this.lastSeenCacheRevision) {
+            this.lastSeenCacheRevision = var1;
             this.idleBackoffTicks = 1;
             this.nextScanAllowedAt = -1L;
             return false;
@@ -459,9 +470,9 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       }
    }
 
-   private void addGuiInfo(GuiBlockInfo info) {
-      if (info != null) {
-         this.guiQueue.add(info);
+   private void addGuiInfo(GuiBlockInfo var1) {
+      if (var1 != null) {
+         this.guiQueue.add(var1);
          this.guiCacheTicks = 20;
       }
    }
@@ -471,12 +482,12 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       if (this.guiQueue.isEmpty()) {
          return null;
       } else {
-         GuiBlockInfo[] arr = this.guiQueue.toArray(new GuiBlockInfo[0]);
-         if (this.renderIndex >= arr.length) {
+         GuiBlockInfo[] var1 = this.guiQueue.toArray(new GuiBlockInfo[0]);
+         if (this.renderIndex >= var1.length) {
             this.renderIndex = 0;
-            return arr[arr.length - 1];
+            return var1[var1.length - 1];
          } else {
-            return arr[this.renderIndex++];
+            return var1[this.renderIndex++];
          }
       }
    }
@@ -486,13 +497,13 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       if (this.guiQueue.isEmpty()) {
          return null;
       } else {
-         GuiBlockInfo[] arr = this.guiQueue.toArray(new GuiBlockInfo[0]);
-         return arr[arr.length - 1];
+         GuiBlockInfo[] var1 = this.guiQueue.toArray(new GuiBlockInfo[0]);
+         return var1[var1.length - 1];
       }
    }
 
-   public void setGuiInfo(@Nullable GuiBlockInfo info) {
-      this.addGuiInfo(info);
+   public void setGuiInfo(@Nullable GuiBlockInfo var1) {
+      this.addGuiInfo(var1);
    }
 
    public int getGuiQueueSize() {
@@ -503,9 +514,9 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       if (!ConfigUtils.isPrinterEnable()) {
          return false;
       } else if (this.printMode != null && this.enableConfig != null) {
-         WorkingModeType mode = (WorkingModeType)Configs.Core.WORK_MODE.getOptionListValue();
+         WorkingModeType var1 = (WorkingModeType)Configs.Core.WORK_MODE.getOptionListValue();
 
-         return switch (mode) {
+         return switch (var1) {
             case SINGLE -> Configs.Core.WORK_MODE_TYPE.getOptionListValue().equals(this.printMode);
             case MULTI -> this.enableConfig.getBooleanValue();
          };
@@ -526,6 +537,23 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       return Configs.Core.ITERATION_TIME_LIMIT.getIntegerValue();
    }
 
+   private static void beginTickBudget() {
+      long var0 = ClientPlayerTickManager.getCurrentHandlerTime();
+      if (var0 != tickBudgetTick) {
+         tickBudgetTick = var0;
+         int var2 = Configs.Core.ITERATION_TIME_LIMIT.getIntegerValue();
+         tickBudgetDeadlineNanos = var2 > 0 ? System.nanoTime() + (long)var2 * 1000000L : 0L;
+      }
+   }
+
+   protected static long getTickBudgetDeadlineNanos() {
+      return tickBudgetDeadlineNanos;
+   }
+
+   protected static boolean isTickBudgetExhausted() {
+      return tickBudgetDeadlineNanos > 0L && System.nanoTime() >= tickBudgetDeadlineNanos;
+   }
+
    protected void preprocess() {
    }
 
@@ -537,39 +565,39 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       return true;
    }
 
-   public boolean canProcessPos(BlockPos pos) {
+   public boolean canProcessPos(BlockPos var1) {
       return true;
    }
 
-   protected void setExecuteConsumedQuota(boolean consumed) {
-      this.lastExecuteConsumedQuota = consumed;
+   protected void setExecuteConsumedQuota(boolean var1) {
+      this.lastExecuteConsumedQuota = var1;
    }
 
-   protected void executeIteration(BlockPos pos, AtomicReference<Boolean> skipIteration) {
+   protected void executeIteration(BlockPos var1, AtomicReference<Boolean> var2) {
    }
 
-   public boolean isOnCooldown(@Nullable BlockPos pos) {
-      return this.level != null && pos != null ? BlockPosCooldownManager.INSTANCE.isOnCooldown(this.level, this.id, pos) : true;
+   public boolean isOnCooldown(@Nullable BlockPos var1) {
+      return this.level != null && var1 != null ? BlockPosCooldownManager.INSTANCE.isOnCooldown(this.level, this.id, var1) : true;
    }
 
-   public boolean isOnCooldown(String name, @Nullable BlockPos pos) {
-      return this.level != null && pos != null ? BlockPosCooldownManager.INSTANCE.isOnCooldown(this.level, this.cachedCooldownType(name), pos) : true;
+   public boolean isOnCooldown(String var1, @Nullable BlockPos var2) {
+      return this.level != null && var2 != null ? BlockPosCooldownManager.INSTANCE.isOnCooldown(this.level, this.cachedCooldownType(var1), var2) : true;
    }
 
-   public void setCooldown(@Nullable BlockPos pos, int ticks) {
-      if (this.level != null && pos != null && ticks >= 1) {
-         BlockPosCooldownManager.INSTANCE.setCooldown(this.level, this.id, pos, ticks);
+   public void setCooldown(@Nullable BlockPos var1, int var2) {
+      if (this.level != null && var1 != null && var2 >= 1) {
+         BlockPosCooldownManager.INSTANCE.setCooldown(this.level, this.id, var1, var2);
       }
    }
 
-   public void setCooldown(String name, @Nullable BlockPos pos, int ticks) {
-      if (this.level != null && pos != null && ticks >= 1) {
-         BlockPosCooldownManager.INSTANCE.setCooldown(this.level, this.cachedCooldownType(name), pos, ticks);
+   public void setCooldown(String var1, @Nullable BlockPos var2, int var3) {
+      if (this.level != null && var2 != null && var3 >= 1) {
+         BlockPosCooldownManager.INSTANCE.setCooldown(this.level, this.cachedCooldownType(var1), var2, var3);
       }
    }
 
-   private String cachedCooldownType(String name) {
-      return this.cooldownTypeCache.computeIfAbsent(name, n -> this.id + "_" + n);
+   private String cachedCooldownType(String var1) {
+      return this.cooldownTypeCache.computeIfAbsent(var1, var1x -> this.id + "_" + var1x);
    }
 
    protected Direction[] getPlayerOrderedByNearest() {
@@ -584,41 +612,18 @@ public abstract class ClientPlayerTickHandler extends ConfigUtils {
       return true;
    }
 
-   /**
-    * 迭代器同款选区过滤：pos 是否在允许的工作范围内（与 {@code iterateBlocks} 的判定完全一致）。
-    * <p>
-    * 供排流体等"自己扫方盒"的处理器复用 —— 自扫描不受迭代器约束，必须显式套用同一套
-    * 选区判定，否则会出现"排流体跑到投影选区外干活"的问题。
-    * 语义：
-    * <ul>
-    *   <li>「平面无边界」选区类型（挖掘/排流体专用）不做 litematica 选区检查，只受 Y 层限制；</li>
-    *   <li>普通情况：必须在 litematica 选区内（原理图模式则要求是原理图方块）；</li>
-    *   <li>且必须满足处理器自己的选区类型（{@code FLUID_SELECTION_TYPE} 等）。</li>
-    * </ul>
-    */
-   public boolean isWithinWorkRange(BlockPos pos) {
+   public boolean isWithinWorkRange(BlockPos var1) {
       if (!this.needsRangeCheck()) {
          return true;
+      } else {
+         boolean var2 = this.isSchematicHandler();
+         boolean var3 = this.selectionType != null && this.selectionType.getOptionListValue() == MineSelectionType.PLANE_UNBOUNDED;
+         return var3 || (var2 ? LitematicaUtils.isSchematicBlock(var1) : LitematicaUtils.isWithinSelection1ModeRange(var1, this.rangeHorizontalMargin()))
+            ? this.selectionType == null || PlayerUtils.isPositionInSelectionRange(this.player, var1, this.selectionType)
+            : false;
       }
-
-      boolean isSchematic = this.isSchematicHandler();      boolean planeUnbounded = this.selectionType != null
-         && this.selectionType.getOptionListValue()
-            == me.aleksilassila.litematica.printer.enums.MineSelectionType.PLANE_UNBOUNDED;
-      if (!planeUnbounded
-         && (isSchematic ? !LitematicaUtils.isSchematicBlock(pos)
-            : !LitematicaUtils.isWithinSelection1ModeRange(pos, this.rangeHorizontalMargin()))) {
-         return false;
-      }
-
-      return this.selectionType == null
-         || PlayerUtils.isPositionInSelectionRange(this.player, pos, this.selectionType);
    }
 
-   /**
-    * 选区在水平方向允许外扩的格数（默认 0）。
-    * <p>排流体覆盖「选区东西南北各外扩 1 格」这一圈，所以它 override 成 1；
-    * 其它处理器保持 0，不受影响。</p>
-    */
    protected int rangeHorizontalMargin() {
       return 0;
    }

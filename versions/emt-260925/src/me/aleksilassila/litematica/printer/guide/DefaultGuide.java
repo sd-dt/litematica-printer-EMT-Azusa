@@ -26,9 +26,9 @@ public class DefaultGuide extends Guide {
          && BreakUtils.canBreakBlock(this.blockPos)
          && BreakUtils.breakRestriction(this.level, this.blockPos, this.currentState)) {
          if (printBreakWrongBlock && !this.requiredState.isAir()) {
-            BreakUtils.INSTANCE.add(this.context);
+            BreakUtils.INSTANCE.addDeferred(this.context);
          } else if (printBreakExtraBlock && this.requiredState.isAir() && !(this.currentState.getBlock() instanceof LiquidBlock)) {
-            BreakUtils.INSTANCE.add(this.context);
+            BreakUtils.INSTANCE.addDeferred(this.context);
          }
       }
 
@@ -42,7 +42,7 @@ public class DefaultGuide extends Guide {
          && BlockStateUtils.hasFixableStateDifference(this.requiredState, this.currentState)
          && BreakUtils.canBreakBlock(this.blockPos)
          && BreakUtils.breakRestriction(this.level, this.blockPos, this.currentState)) {
-         BreakUtils.INSTANCE.add(this.context);
+         BreakUtils.INSTANCE.addDeferred(this.context);
       }
 
       return Result.PASS;

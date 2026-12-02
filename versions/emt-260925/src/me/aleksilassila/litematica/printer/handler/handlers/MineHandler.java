@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.ExcavateListMode;
+import me.aleksilassila.litematica.printer.enums.MineSelectionType;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.handler.ClientPlayerTickHandler;
 import me.aleksilassila.litematica.printer.handler.ClientPlayerTickManager;
@@ -17,11 +18,14 @@ import me.aleksilassila.litematica.printer.printer.ActionManager;
 import me.aleksilassila.litematica.printer.printer.BlockPosCooldownManager;
 import me.aleksilassila.litematica.printer.utils.BreakUtils;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
+import me.aleksilassila.litematica.printer.utils.LitematicaUtils;
+import me.aleksilassila.litematica.printer.utils.MessageUtils;
 import me.aleksilassila.litematica.printer.utils.ModUtils;
 import me.aleksilassila.litematica.printer.utils.PlayerUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -31,67 +35,83 @@ public class MineHandler extends ClientPlayerTickHandler {
    private final MineBreakExecutor analyzer = new MineBreakExecutor();
    private final MineToolSession toolSession = new MineToolSession();
    private final List<MineBreakExecutor.Target> candidates = new ArrayList<>();
+   private boolean carryCandidates;
    @Nullable
    private BlockPos activeMinePos;
+   private static boolean tweakerooMissingWarned;
 
    public MineHandler() {
       super("mine", PrintModeType.MINE, Configs.Core.MINE, Configs.Mine.MINE_SELECTION_TYPE, true);
    }
 
    @Override
-   public void tick() {
-      // 严格串行「先排完水再挖掘」：排流体本 tick 还有活干时，挖掘完全不开工。
-      // 排流体自己的"先铺后挖"走 FluidHandler 内部，不受这里影响。
-      if (ClientPlayerTickManager.FLUID.hasPendingFluidWork()) {
-         return;
+   public boolean isWithinWorkRange(BlockPos var1) {
+      if (Configs.Mine.MINE_SELECTION_TYPE.getOptionListValue() != MineSelectionType.LITEMATICA_RENDER_LAYER) {
+         return super.isWithinWorkRange(var1);
+      } else {
+         BlockState var2 = LitematicaUtils.getSchematicBlockState(var1);
+         return var2 != null && !var2.isAir() && LitematicaUtils.isPositionWithinRange(var1);
       }
+   }
 
-      super.tick();
+   @Override
+   public void tick() {
+      if (!ClientPlayerTickManager.FLUID.hasPendingFluidWork()) {
+         super.tick();
+      }
    }
 
    private boolean isParallelMode() {
       return Configs.Mine.BREAK_PARALLEL.getBooleanValue();
    }
 
-   public static boolean mineRestriction(BlockState blockState) {
-      return mineRestriction(null, blockState);
+   private static void warnTweakerooMissingOnce() {
+      if (!tweakerooMissingWarned) {
+         tweakerooMissingWarned = true;
+         MessageUtils.setOverlayMessage("挖掘限制预设为 Tweakeroo，但未安装 Tweakeroo：本次不挖掘任何方块（防止限制被静默放行）");
+      }
    }
 
-   public static boolean mineRestriction(@Nullable BlockPos pos, BlockState blockState) {
-      if (!BreakUtils.breakRestriction(Minecraft.getInstance().level, pos, blockState)) {
+   public static boolean mineRestriction(BlockState var0) {
+      return mineRestriction(null, var0);
+   }
+
+   public static boolean mineRestriction(@Nullable BlockPos var0, BlockState var1) {
+      if (!BreakUtils.breakRestriction(Minecraft.getInstance().level, var0, var1)) {
          return false;
       } else if (Configs.Mine.EXCAVATE_LIMITER.getOptionListValue().equals(ExcavateListMode.TWEAKEROO)) {
          if (!ModUtils.isTweakerooLoaded()) {
-            return true;
+            warnTweakerooMissingOnce();
+            return false;
          } else {
-            ListType listType = PlacementTweaks.BLOCK_TYPE_BREAK_RESTRICTION.getListType();
-            if (listType == ListType.BLACKLIST) {
+            ListType var3 = PlacementTweaks.BLOCK_TYPE_BREAK_RESTRICTION.getListType();
+            if (var3 == ListType.BLACKLIST) {
                return Lists.BLOCK_TYPE_BREAK_RESTRICTION_BLACKLIST
                   .getStrings()
                   .stream()
-                  .noneMatch(string -> BreakUtils.matchesRule(string, Minecraft.getInstance().level, pos, blockState));
+                  .noneMatch(var2x -> BreakUtils.matchesRule(var2x, Minecraft.getInstance().level, var0, var1));
             } else {
-               return listType == ListType.WHITELIST
+               return var3 == ListType.WHITELIST
                   ? Lists.BLOCK_TYPE_BREAK_RESTRICTION_WHITELIST
                      .getStrings()
                      .stream()
-                     .anyMatch(string -> BreakUtils.matchesRule(string, Minecraft.getInstance().level, pos, blockState))
+                     .anyMatch(var2x -> BreakUtils.matchesRule(var2x, Minecraft.getInstance().level, var0, var1))
                   : true;
             }
          }
       } else {
-         IConfigOptionListEntry optionListValue = Configs.Mine.EXCAVATE_LIMIT.getOptionListValue();
-         if (optionListValue == ListType.BLACKLIST) {
+         IConfigOptionListEntry var2 = Configs.Mine.EXCAVATE_LIMIT.getOptionListValue();
+         if (var2 == ListType.BLACKLIST) {
             return Configs.Mine.EXCAVATE_BLACKLIST
                .getStrings()
                .stream()
-               .noneMatch(string -> BreakUtils.matchesRule(string, Minecraft.getInstance().level, pos, blockState));
+               .noneMatch(var2x -> BreakUtils.matchesRule(var2x, Minecraft.getInstance().level, var0, var1));
          } else {
-            return optionListValue == ListType.WHITELIST
+            return var2 == ListType.WHITELIST
                ? Configs.Mine.EXCAVATE_WHITELIST
                   .getStrings()
                   .stream()
-                  .anyMatch(string -> BreakUtils.matchesRule(string, Minecraft.getInstance().level, pos, blockState))
+                  .anyMatch(var2x -> BreakUtils.matchesRule(var2x, Minecraft.getInstance().level, var0, var1))
                : true;
          }
       }
@@ -119,35 +139,33 @@ public class MineHandler extends ClientPlayerTickHandler {
    @Override
    protected void preprocess() {
       if (this.isParallelMode()) {
-         this.candidates.clear();
+         if (!this.carryCandidates) {
+            this.candidates.clear();
+         }
+
+         this.carryCandidates = false;
          this.analyzer.beginTick();
          this.toolSession.beginTick();
          this.continueActiveMineTarget();
       }
    }
 
-   private static boolean isSuspiciousBlock(BlockState state) {
-      return state.is(Blocks.SUSPICIOUS_SAND) || state.is(Blocks.SUSPICIOUS_GRAVEL);
+   private static boolean isSuspiciousBlock(BlockState var0) {
+      return var0.is(Blocks.SUSPICIOUS_SAND) || var0.is(Blocks.SUSPICIOUS_GRAVEL);
    }
 
-   /**
-    * 考古模式保护判定（{@link Configs.Mine#ARCHAEOLOGY_MODE} 开启时生效）：
-    * 可疑沙子/可疑砂砾本身，以及它们正下方的整列方块一律不挖，其余无关方块照常破坏。
-    * 判定方式：本格是可疑方块 → 保护；否则沿本格向上扫到建筑上限，
-    * 该列任何一处出现可疑方块 → 本格视为「其下方的方块」而保护。
-    * 仅在考古模式开启时才会逐格向上扫，默认关闭零开销。
-    */
-   private boolean isArchaeologyProtected(BlockPos pos, BlockState state) {
+   private boolean isArchaeologyProtected(BlockPos var1, BlockState var2) {
       if (!Configs.Mine.ARCHAEOLOGY_MODE.getBooleanValue()) {
          return false;
-      } else if (isSuspiciousBlock(state)) {
+      } else if (isSuspiciousBlock(var2)) {
          return true;
       } else {
-         int top = this.level.getMaxY();
-         BlockPos.MutableBlockPos cursor = pos.mutable();
-         while (cursor.getY() < top) {
-            cursor.move(Direction.UP);
-            if (isSuspiciousBlock(this.level.getBlockState(cursor))) {
+         int var3 = this.level.getMaxY();
+         MutableBlockPos var4 = var1.mutable();
+
+         while (var4.getY() < var3) {
+            var4.move(Direction.UP);
+            if (isSuspiciousBlock(this.level.getBlockState(var4))) {
                return true;
             }
          }
@@ -157,124 +175,114 @@ public class MineHandler extends ClientPlayerTickHandler {
    }
 
    @Override
-   public boolean canProcessPos(BlockPos pos) {
+   public boolean canProcessPos(BlockPos var1) {
       if (Configs.Mine.BREAK_NON_BLOCKING.getBooleanValue() && BreakUtils.isPlayerMining()) {
          return false;
-      } else if (this.isOnCooldown(pos) || BlockPosCooldownManager.INSTANCE.isOnCooldown(this.level, "fluid", pos)) {
-         return false;
+      } else if (!this.isOnCooldown(var1) && !BlockPosCooldownManager.INSTANCE.isOnCooldown(this.level, "fluid", var1)) {
+         BlockState var2 = this.level.getBlockState(var1);
+         return BreakUtils.canBreakBlock(var1) && mineRestriction(var1, var2) && !this.isArchaeologyProtected(var1, var2);
       } else {
-         BlockState state = this.level.getBlockState(pos);
-         return BreakUtils.canBreakBlock(pos)
-            && mineRestriction(pos, state)
-            && !this.isArchaeologyProtected(pos, state);
+         return false;
       }
    }
 
    @Override
-   protected void executeIteration(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
+   protected void executeIteration(BlockPos var1, AtomicReference<Boolean> var2) {
       if (this.isParallelMode()) {
-         if (!BreakUtils.INSTANCE.isRecentlyBroken(blockPos) && !BreakUtils.INSTANCE.isPendingDelayedDestroy(blockPos)) {
-            MineBreakExecutor.Target target = this.analyzer.analyze(blockPos);
-            if (target != null) {
-               this.candidates.add(target);
+         if (!BreakUtils.INSTANCE.isRecentlyBroken(var1) && !BreakUtils.INSTANCE.isPendingDelayedDestroy(var1)) {
+            MineBreakExecutor.Target var3 = this.analyzer.analyze(var1);
+            if (var3 != null) {
+               this.candidates.add(var3);
             }
          }
       } else {
-         // ★ 与排流体的破坏队列互斥：队列正在挖别的格位时这边先等一拍。
-         //   两边同时挥镐（目标不同）会让客户端不断 STOP→START，挖掘进度反复清零，
-         //   表现就是"每个方块只挖一半就换下一个"，来回横跳直到卡死。
-         if (BreakUtils.INSTANCE.hasActiveDestroyTarget() && !BreakUtils.INSTANCE.isDestroyingPos(blockPos)) {
-            skipIteration.set(true);
+         if (BreakUtils.INSTANCE.hasActiveDestroyTarget() && !BreakUtils.INSTANCE.isDestroyingPos(var1)) {
+            var2.set(true);
             return;
          }
 
-         BlockBreakResult result = BreakUtils.INSTANCE.continueDestroyBlock(blockPos);
-         if (result == BlockBreakResult.IN_PROGRESS) {
-            // 本格还在挖：滚动锁住排流体的破坏队列，防止它中途插队换目标
+         BlockBreakResult var4 = BreakUtils.INSTANCE.continueDestroyBlock(var1);
+         if (var4 == BlockBreakResult.IN_PROGRESS) {
             BreakUtils.INSTANCE.suppressQueuedBreaks(2);
          }
 
-         if (result == BlockBreakResult.IN_PROGRESS || result == BlockBreakResult.COMPLETED_WAIT) {
-            skipIteration.set(true);
+         if (var4 == BlockBreakResult.IN_PROGRESS || var4 == BlockBreakResult.COMPLETED_WAIT) {
+            var2.set(true);
          }
 
-         this.setCooldown(blockPos, ConfigUtils.getBreakCooldown());
+         this.setCooldown(var1, ConfigUtils.getBreakCooldown());
       }
    }
 
    @Override
-   protected void stopIteration(boolean interrupt) {
-      if (this.isParallelMode() && !interrupt) {
+   protected void stopIteration(boolean var1) {
+      this.carryCandidates = var1;
+      if (this.isParallelMode() && !var1) {
          if (!ActionManager.INSTANCE.needWaitModifyLook && this.activeMinePos == null && !this.candidates.isEmpty()) {
             this.candidates.sort(this.toolSession.comparator(this.player));
-            MineBreakExecutor.Target nearest = this.candidates.get(0);
-            MineBreakExecutor.Target selected = this.toolSession.selectTarget(this.candidates, this.analyzer, this.player);
-            this.executeToolSession(selected, MineToolSession.distanceScore(this.player, nearest));
+            MineBreakExecutor.Target var2 = this.candidates.get(0);
+            MineBreakExecutor.Target var3 = this.toolSession.selectTarget(this.candidates, this.analyzer, this.player);
+            this.executeToolSession(var3, MineToolSession.distanceScore(this.player, var2));
          }
+
+         this.candidates.clear();
       }
    }
 
    private void continueActiveMineTarget() {
-      BlockPos pos = this.activeMinePos;
-      if (pos != null) {
-         if (!this.canContinueActiveMineTarget(pos)) {
+      BlockPos var1 = this.activeMinePos;
+      if (var1 != null) {
+         if (!this.canContinueActiveMineTarget(var1)) {
             this.activeMinePos = null;
          } else {
-            // 正在挖的这一格不再请求切换工具：换手会立刻清零挖掘进度，
-            // 表现就是"换完工具卡一下才挖得动"、甚至看着像"工具有时候不切换"。
-            // 这一格该用什么工具，在"会话"开始时（executeToolSession）已经判定过了。
-            // ★ 与排流体的破坏队列互斥：队列正在挖别的格位时先按住不动（保持会话，不换目标），
-            //   否则两边交替挥镐会把彼此的挖掘进度反复清零，"只挖一半就换"。
-            if (BreakUtils.INSTANCE.hasActiveDestroyTarget() && !BreakUtils.INSTANCE.isDestroyingPos(pos)) {
+            if (BreakUtils.INSTANCE.hasActiveDestroyTarget() && !BreakUtils.INSTANCE.isDestroyingPos(var1)) {
                return;
             }
 
-            BlockBreakResult result = BreakUtils.INSTANCE.continueDestroyBlockForMine(pos, Direction.DOWN, false);
-            if (result == BlockBreakResult.IN_PROGRESS) {
-               // 本格还在挖：滚动锁住排流体的破坏队列
+            BlockBreakResult var2 = BreakUtils.INSTANCE.continueDestroyBlockForMine(var1, Direction.DOWN, false);
+            if (var2 == BlockBreakResult.IN_PROGRESS) {
                BreakUtils.INSTANCE.suppressQueuedBreaks(2);
                this.toolSession.consumeAction();
-            } else if (result == BlockBreakResult.COMPLETED || result == BlockBreakResult.COMPLETED_WAIT) {
+            } else if (var2 == BlockBreakResult.COMPLETED || var2 == BlockBreakResult.COMPLETED_WAIT) {
                this.toolSession.consumeAction();
             }
 
-            this.toolSession.onTargetResolved(result, pos);
-            if (result != BlockBreakResult.IN_PROGRESS) {
+            this.toolSession.onTargetResolved(var2, var1);
+            if (var2 != BlockBreakResult.IN_PROGRESS) {
                this.activeMinePos = null;
-               this.setCooldown(pos, ConfigUtils.getBreakCooldown());
+               this.setCooldown(var1, ConfigUtils.getBreakCooldown());
             }
          }
       }
    }
 
-   private boolean canContinueActiveMineTarget(BlockPos pos) {
-      if (pos == null || !PlayerUtils.canInteracted(pos) || !BreakUtils.canBreakBlock(pos)) {
-         return false;
+   private boolean canContinueActiveMineTarget(BlockPos var1) {
+      if (var1 != null && PlayerUtils.canInteracted(var1) && BreakUtils.canBreakBlock(var1)) {
+         BlockState var2 = this.level.getBlockState(var1);
+         return mineRestriction(var1, var2) && !this.isArchaeologyProtected(var1, var2);
       } else {
-         BlockState state = this.level.getBlockState(pos);
-         return mineRestriction(pos, state) && !this.isArchaeologyProtected(pos, state);
+         return false;
       }
    }
 
-   private void executeToolSession(MineBreakExecutor.Target firstTarget, double nearestDistance) {
-      this.toolSession.startSession(firstTarget);
-      if (this.toolSession.ensureHandToolProtected(this.player, firstTarget)) {
-         BlockBreakResult result = this.executeSessionTarget(firstTarget, !this.analyzer.isCurrentToolEffective(firstTarget));
-         if (!this.toolSession.shouldStop(result, this.activeMinePos != null)) {
-            for (MineBreakExecutor.Target target : this.candidates) {
-               if (target != firstTarget) {
+   private void executeToolSession(MineBreakExecutor.Target var1, double var2) {
+      this.toolSession.startSession(var1);
+      if (this.toolSession.ensureHandToolProtected(this.player, var1)) {
+         BlockBreakResult var4 = this.executeSessionTarget(var1, !this.analyzer.isCurrentToolEffective(var1));
+         if (!this.toolSession.shouldStop(var4, this.activeMinePos != null)) {
+            for (MineBreakExecutor.Target var6 : this.candidates) {
+               if (var6 != var1) {
                   if (!this.toolSession.hasInstantBudget()) {
                      break;
                   }
 
-                  if (this.toolSession.matchesSessionTool(this.analyzer, target)) {
-                     if (!this.toolSession.isInsideFrontier(this.player, target, nearestDistance)
-                        || !this.toolSession.ensureHandToolProtected(this.player, target)) {
+                  if (this.toolSession.matchesSessionTool(this.analyzer, var6)) {
+                     if (!this.toolSession.isInsideFrontier(this.player, var6, var2) || !this.toolSession.ensureHandToolProtected(this.player, var6)) {
                         break;
                      }
 
-                     result = this.executeSessionTarget(target, false);
-                     if (this.toolSession.shouldStop(result, this.activeMinePos != null)) {
+                     var4 = this.executeSessionTarget(var6, false);
+                     if (this.toolSession.shouldStop(var4, this.activeMinePos != null)) {
                         break;
                      }
                   }
@@ -284,38 +292,36 @@ public class MineHandler extends ClientPlayerTickHandler {
       }
    }
 
-   private BlockBreakResult executeSessionTarget(MineBreakExecutor.Target target, boolean allowToolSwitch) {
-      boolean switchForRecovery = this.player != null && target.shouldSwitchToRecoveryTool(this.player.getMainHandItem());
-      BlockBreakResult result = this.executeMineTarget(target, allowToolSwitch || switchForRecovery);
-      if (result != BlockBreakResult.FAILED) {
-         this.setCooldown(target.pos(), ConfigUtils.getBreakCooldown());
+   private BlockBreakResult executeSessionTarget(MineBreakExecutor.Target var1, boolean var2) {
+      boolean var3 = this.player != null && var1.shouldSwitchToRecoveryTool(this.player.getMainHandItem());
+      BlockBreakResult var4 = this.executeMineTarget(var1, var2 || var3);
+      if (var4 != BlockBreakResult.FAILED) {
+         this.setCooldown(var1.pos(), ConfigUtils.getBreakCooldown());
       }
 
-      if (result == BlockBreakResult.COMPLETED || result == BlockBreakResult.COMPLETED_WAIT) {
+      if (var4 == BlockBreakResult.COMPLETED || var4 == BlockBreakResult.COMPLETED_WAIT) {
          this.toolSession.consumeInstantBudget();
       }
 
-      if (result == BlockBreakResult.IN_PROGRESS || result == BlockBreakResult.COMPLETED || result == BlockBreakResult.COMPLETED_WAIT) {
+      if (var4 == BlockBreakResult.IN_PROGRESS || var4 == BlockBreakResult.COMPLETED || var4 == BlockBreakResult.COMPLETED_WAIT) {
          this.toolSession.consumeAction();
       }
 
-      this.toolSession.onTargetResolved(result, target.pos());
-      return result;
+      this.toolSession.onTargetResolved(var4, var1.pos());
+      return var4;
    }
 
-   private BlockBreakResult executeMineTarget(MineBreakExecutor.Target target, boolean allowToolSwitch) {
-      // ★ 与排流体的破坏队列互斥：队列正在挖别的格位时这边只等待，不挥镐不换目标
-      if (BreakUtils.INSTANCE.hasActiveDestroyTarget() && !BreakUtils.INSTANCE.isDestroyingPos(target.pos())) {
+   private BlockBreakResult executeMineTarget(MineBreakExecutor.Target var1, boolean var2) {
+      if (BreakUtils.INSTANCE.hasActiveDestroyTarget() && !BreakUtils.INSTANCE.isDestroyingPos(var1.pos())) {
          return BlockBreakResult.ABORTED;
-      }
+      } else {
+         BlockBreakResult var3 = BreakUtils.INSTANCE.continueDestroyBlockForMine(var1.pos(), Direction.DOWN, var2);
+         if (var3 == BlockBreakResult.IN_PROGRESS) {
+            BreakUtils.INSTANCE.suppressQueuedBreaks(2);
+            this.activeMinePos = var1.pos();
+         }
 
-      BlockBreakResult result = BreakUtils.INSTANCE.continueDestroyBlockForMine(target.pos(), Direction.DOWN, allowToolSwitch);
-      if (result == BlockBreakResult.IN_PROGRESS) {
-         // 本格还在挖：滚动锁住排流体的破坏队列
-         BreakUtils.INSTANCE.suppressQueuedBreaks(2);
-         this.activeMinePos = target.pos();
+         return var3;
       }
-
-      return result;
    }
 }

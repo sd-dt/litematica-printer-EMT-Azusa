@@ -28,9 +28,8 @@
     "printer.litematica.MixinWorldRendererSchematic",
     "printer.malilib.MixinAbstractCraftingMenu",
     "printer.malilib.MixinGuiStringListEdit",
-      "printer.malilib.MixinWidgetStringListEditEntry",
-      "printer.malilib.WidgetConfigOptionBaseAccessor",
-
+    "printer.malilib.MixinWidgetStringListEditEntry",
+    "printer.malilib.WidgetConfigOptionBaseAccessor",
     "printer.mc.MixinClientLevel",
     "printer.mc.MixinClientPacketListener",
     "printer.mc.MixinDebugRenderer",
@@ -45,7 +44,8 @@
     "printer.mc.BeaconBlockEntityAccessor",
     "printer.mc.BeaconButtonAccessor",
     "printer.mc.BeaconScreenMixin",
-    "printer.tweakeroo.MixinInputHandler"
+    "printer.tweakeroo.MixinInputHandler",
+    "printer.litematica.MixinBlockModelRendererSchematic"
   ],
   "injectors": {
     "defaultRequire": 1

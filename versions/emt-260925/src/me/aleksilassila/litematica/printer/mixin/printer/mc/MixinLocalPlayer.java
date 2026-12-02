@@ -5,6 +5,7 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import java.util.Optional;
 import me.aleksilassila.litematica.printer.handler.ClientPlayerTickManager;
+import me.aleksilassila.litematica.printer.printer.ActionManager;
 import me.aleksilassila.litematica.printer.printer.BlockPosCooldownManager;
 import me.aleksilassila.litematica.printer.printer.RenderOnlyBlockCache;
 import me.aleksilassila.litematica.printer.printer.zxy.inventory.InventoryUtils;
@@ -39,15 +40,15 @@ public class MixinLocalPlayer extends AbstractClientPlayer {
    @Shadow
    protected Minecraft minecraft;
 
-   public MixinLocalPlayer(ClientLevel world, GameProfile profile) {
-      super(world, profile);
+   public MixinLocalPlayer(ClientLevel var1, GameProfile var2) {
+      super(var1, var2);
    }
 
    @Inject(
       at = {@At("HEAD")},
       method = {"resetPos"}
    )
-   public void init(CallbackInfo ci) {
+   public void init(CallbackInfo var1) {
       ConfigUtils.startAutoEnableSession();
    }
 
@@ -55,7 +56,7 @@ public class MixinLocalPlayer extends AbstractClientPlayer {
       at = {@At("HEAD")},
       method = {"tick"}
    )
-   public void tick(CallbackInfo ci) {
+   public void tick(CallbackInfo var1) {
       ClientPlayerTickManager.updateTickHandlerTime();
       ClientPlayerTickManager.checkDimensionChange(this.minecraft.level);
       ConfigUtils.tickAutoEnable();
@@ -78,29 +79,30 @@ public class MixinLocalPlayer extends AbstractClientPlayer {
       at = {@At("HEAD")},
       cancellable = true
    )
-   public void openTextEdit(SignBlockEntity sign, boolean front, CallbackInfo ci) {
-      this.openEditSignScreen(sign, front, ci);
+   public void openTextEdit(SignBlockEntity var1, boolean var2, CallbackInfo var3) {
+      this.openEditSignScreen(var1, var2, var3);
    }
 
-   public void openEditSignScreen(SignBlockEntity sign, boolean front, CallbackInfo ci) {
-      this.getTargetSignEntity(sign).ifPresent(signBlockEntity -> {
-         String line1 = signBlockEntity.getText(front).getMessage(0, false).getString();
-         String line2 = signBlockEntity.getText(front).getMessage(1, false).getString();
-         String line3 = signBlockEntity.getText(front).getMessage(2, false).getString();
-         String line4 = signBlockEntity.getText(front).getMessage(3, false).getString();
-         ServerboundSignUpdatePacket packet = new ServerboundSignUpdatePacket(sign.getBlockPos(), front, line1, line2, line3, line4);
-         this.connection.send(packet);
-         ci.cancel();
-      });
+   public void openEditSignScreen(SignBlockEntity var1, boolean var2, CallbackInfo var3) {
+      if (ActionManager.INSTANCE.consumePrintSignEdit(var1.getBlockPos())) {
+         this.getTargetSignEntity(var1).ifPresentOrElse(var4 -> {
+            String var5 = var4.getText(var2).getMessage(0, false).getString();
+            String var6 = var4.getText(var2).getMessage(1, false).getString();
+            String var7 = var4.getText(var2).getMessage(2, false).getString();
+            String var8 = var4.getText(var2).getMessage(3, false).getString();
+            ServerboundSignUpdatePacket var9 = new ServerboundSignUpdatePacket(var1.getBlockPos(), var2, var5, var6, var7, var8);
+            this.connection.send(var9);
+            ActionManager.INSTANCE.confirmPrintSignEditSent(var1.getBlockPos());
+            var3.cancel();
+         }, () -> ActionManager.INSTANCE.cancelPrintSignEdit(var1.getBlockPos()));
+      }
    }
 
    @Unique
-   private Optional<SignBlockEntity> getTargetSignEntity(SignBlockEntity sign) {
-      WorldSchematic worldSchematic = SchematicWorldHandler.getSchematicWorld();
-      if (sign.getLevel() != null && worldSchematic != null) {
-         return worldSchematic.getBlockEntity(sign.getBlockPos()) instanceof SignBlockEntity targetSignEntity
-            ? Optional.of(targetSignEntity)
-            : Optional.empty();
+   private Optional<SignBlockEntity> getTargetSignEntity(SignBlockEntity var1) {
+      WorldSchematic var2 = SchematicWorldHandler.getSchematicWorld();
+      if (var1.getLevel() != null && var2 != null) {
+         return var2.getBlockEntity(var1.getBlockPos()) instanceof SignBlockEntity var3 ? Optional.of(var3) : Optional.empty();
       } else {
          return Optional.empty();
       }
@@ -110,7 +112,7 @@ public class MixinLocalPlayer extends AbstractClientPlayer {
       method = {"drop"},
       at = {@At("HEAD")}
    )
-   private void litematica_printer$markLocalDrop(boolean dropAll, CallbackInfoReturnable<Boolean> cir) {
+   private void litematica_printer$markLocalDrop(boolean var1, CallbackInfoReturnable<Boolean> var2) {
       HandRestockShulkerCompat.markLocalDrop();
    }
 }

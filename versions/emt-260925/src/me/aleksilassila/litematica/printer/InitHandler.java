@@ -2,6 +2,7 @@ package me.aleksilassila.litematica.printer;
 
 import fi.dy.masa.malilib.interfaces.IInitializationHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.ClientPlayerTickManager;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.gui.ConfigUi;
 import me.aleksilassila.litematica.printer.printer.ActionManager;
@@ -24,10 +25,16 @@ public class InitHandler implements IInitializationHandler {
    private void initConfigCallback() {
       Configs.Hotkeys.CLOSE_ALL_MODE.getKeybind().setCallback((action, keybind) -> {
          if (keybind.isKeybindHeld()) {
+            // §40-9 Ctrl+G 清全子开关：MINE/FLUID/PRINT/FILL/破基岩 + 总开关，并复位运行期状态
             Configs.Core.MINE.setBooleanValue(false);
             Configs.Core.FLUID.setBooleanValue(false);
+            Configs.Core.PRINT.setBooleanValue(false);
+            Configs.Core.FILL.setBooleanValue(false);
+            Configs.Hotkeys.BEDROCK.setBooleanValue(false);
             Configs.Core.WORK_SWITCH.setBooleanValue(false);
             Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
+            ClientPlayerTickManager.FLUID.clearRuntimeState();
+            BreakingFlowController.clearAll();
             MessageUtils.setOverlayMessage(MessageUtils.nullToEmpty("已关闭全部模式"));
          }
 

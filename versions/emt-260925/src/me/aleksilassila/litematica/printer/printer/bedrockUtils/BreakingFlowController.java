@@ -171,6 +171,26 @@ public final class BreakingFlowController {
     * 对应三改版驱动循环里的"往下扫到更低 Y 就重置迭代器"提前退出：破基岩必须自上而下逐层啃，
     * 上一层还没清掉之前，下层不该再开一台机器（否则机器会互相顶住、也浪费材料）。
     */
+   /**
+    * 这一格是不是本次作业自己登记的机器部件（§40-4）。
+    * 只有活塞位 / 火把位 / 粘液块位 / temppos 命中才算，避免把选区里别人的红石机器当残骸拆掉。
+    */
+   public static boolean isMachinePart(BlockPos pos) {
+      if (pos == null) {
+         return false;
+      }
+      for (TargetBlock target : cachedTargetBlockList) {
+         if (pos.equals(target.getBlockPos())
+            || pos.equals(target.getPistonPos())
+            || pos.equals(target.geths())
+            || pos.equals(target.getnyk())
+            || target.temppos.stream().anyMatch(pos::equals)) {
+            return true;
+         }
+      }
+      return false;
+   }
+
    public static boolean hasActiveMachineAbove(BlockPos pos) {
       for (int i = 0; i < cachedTargetBlockList.size(); i++) {
          BlockPos machinePos = cachedTargetBlockList.get(i).getBlockPos();

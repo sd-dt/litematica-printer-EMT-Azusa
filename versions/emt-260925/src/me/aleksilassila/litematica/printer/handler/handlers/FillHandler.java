@@ -23,12 +23,15 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 public class FillHandler extends ClientPlayerTickHandler {
    public static final String NAME = "fill";
    private List<String> fillCacheBlocklist = new ArrayList<>();
    private int fillBlockMatchModeRevision = -1;
    private Item[] fillModeItemList = new Item[0];
+   @Nullable
+   private FillBlockModeType lastFillMode;
 
    public FillHandler() {
       super("fill", PrintModeType.FILL, Configs.Core.FILL, Configs.Fill.FILL_SELECTION_TYPE, true);
@@ -46,32 +49,38 @@ public class FillHandler extends ClientPlayerTickHandler {
 
    @Override
    protected void preprocess() {
-      FillBlockModeType fillMode = (FillBlockModeType)Configs.Fill.FILL_BLOCK_MODE.getOptionListValue();
-      switch (fillMode) {
+      FillBlockModeType var1 = (FillBlockModeType)Configs.Fill.FILL_BLOCK_MODE.getOptionListValue();
+      if (var1 != this.lastFillMode) {
+         this.lastFillMode = var1;
+         this.fillBlockMatchModeRevision = -1;
+         this.fillCacheBlocklist = new ArrayList<>();
+      }
+
+      switch (var1) {
          case BLOCKLIST:
-            List<String> strings = Configs.Fill.FILL_BLOCK_LIST.getStrings();
-            int rev = PinYinSearchUtils.getMatchModeRevision();
-            if (rev != this.fillBlockMatchModeRevision || !strings.equals(this.fillCacheBlocklist)) {
-               this.fillBlockMatchModeRevision = rev;
-               this.fillCacheBlocklist = new ArrayList<>(strings);
+            List var2 = Configs.Fill.FILL_BLOCK_LIST.getStrings();
+            int var3 = PinYinSearchUtils.getMatchModeRevision();
+            if (var3 != this.fillBlockMatchModeRevision || !var2.equals(this.fillCacheBlocklist)) {
+               this.fillBlockMatchModeRevision = var3;
+               this.fillCacheBlocklist = new ArrayList<>(var2);
                this.fillModeItemList = new Item[0];
-               if (strings.isEmpty()) {
+               if (var2.isEmpty()) {
                   return;
                }
 
-               List<Item> items = new ArrayList<>();
+               ArrayList var7 = new ArrayList();
 
-               for (String itemName : this.fillCacheBlocklist) {
-                  items.addAll(BuiltInRegistries.ITEM.stream().filter(item -> PinYinSearchUtils.matchName(itemName, new ItemStack(item))).toList());
+               for (String var6 : this.fillCacheBlocklist) {
+                  var7.addAll(BuiltInRegistries.ITEM.stream().filter(var1x -> PinYinSearchUtils.matchName(var6, new ItemStack(var1x))).toList());
                }
 
-               this.fillModeItemList = items.toArray(new Item[0]);
+               this.fillModeItemList = ((java.util.Collection<Item>)var7).toArray(new Item[0]);
             }
             break;
          case HANDHELD:
             if (Configs.Fill.FILL_BLOCK_MODE.getOptionListValue() == FillBlockModeType.HANDHELD) {
-               ItemStack heldStack = this.player.getMainHandItem();
-               if (!heldStack.isEmpty() && heldStack.getCount() > 0) {
+               ItemStack var4 = this.player.getMainHandItem();
+               if (!var4.isEmpty() && var4.getCount() > 0) {
                   this.fillModeItemList = new Item[]{this.player.getMainHandItem().getItem()};
                } else {
                   this.fillModeItemList = new Item[0];
@@ -86,68 +95,65 @@ public class FillHandler extends ClientPlayerTickHandler {
    }
 
    @Override
-   public boolean canProcessPos(BlockPos blockPos) {
+   public boolean canProcessPos(BlockPos var1) {
       if (Configs.Fill.FILL_BLOCK_MODE.getOptionListValue() != FillBlockModeType.HANDHELD) {
          return true;
       } else {
-         ItemStack heldStack = this.player.getMainHandItem();
-         return !heldStack.isEmpty() && heldStack.getCount() > 0;
+         ItemStack var2 = this.player.getMainHandItem();
+         return !var2.isEmpty() && var2.getCount() > 0;
       }
    }
 
-   /** 主手已经是填充物时不必再扫背包/发切槽包（填充一 tick 能连放几十格，逐格切手会把包量放大一倍） */
    private boolean isHoldingFillItem() {
-      ItemStack held = this.player.getMainHandItem();
-      if (held.isEmpty()) {
+      ItemStack var1 = this.player.getMainHandItem();
+      if (var1.isEmpty()) {
+         return false;
+      } else {
+         for (Item var5 : this.fillModeItemList) {
+            if (var1.getItem().equals(var5)) {
+               return true;
+            }
+         }
+
          return false;
       }
-
-      for (Item item : this.fillModeItemList) {
-         if (held.getItem().equals(item)) {
-            return true;
-         }
-      }
-
-      return false;
    }
 
    @Override
-   protected void executeIteration(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
-      BlockState currentState = this.level.getBlockState(blockPos);
-      if (currentState.isAir()
-         || currentState.getBlock() instanceof LiquidBlock
-         || Configs.Print.REPLACEABLE_LIST.getStrings().stream().anyMatch(s -> PinYinSearchUtils.matchName(s, currentState))) {
+   protected void executeIteration(BlockPos var1, AtomicReference<Boolean> var2) {
+      BlockState var3 = this.level.getBlockState(var1);
+      if (var3.isAir()
+         || var3.getBlock() instanceof LiquidBlock
+         || Configs.Print.REPLACEABLE_LIST.getStrings().stream().anyMatch(var1x -> PinYinSearchUtils.matchName(var1x, var3))) {
          if (!this.isHoldingFillItem() && !InventoryUtils.switchToItems(this.player, this.fillModeItemList)) {
             return;
          }
 
          if (Configs.Print.FALLING_CHECK.getBooleanValue()
-            && this.player.getMainHandItem().getItem() instanceof BlockItem item
-            && item.getBlock() instanceof FallingBlock block
-            && FallingBlock.isFree(this.level.getBlockState(blockPos.below()))) {
-            MessageUtils.setOverlayMessage(I18n.BLOCK_NO_SUPPORT.getName(block.getName().getString()));
+            && this.player.getMainHandItem().getItem() instanceof BlockItem var4
+            && var4.getBlock() instanceof FallingBlock var5
+            && FallingBlock.isFree(this.level.getBlockState(var1.below()))) {
+            MessageUtils.setOverlayMessage(I18n.BLOCK_NO_SUPPORT.getName(var5.getName().getString()));
             return;
          }
 
-         Action action;
+         Action var7;
          if (ConfigUtils.getFillModeFacing() != null) {
-            action = new Action()
+            var7 = new Action()
                .setActionSource(ActionManager.ActionSource.FILL)
                .setLookDirection(ConfigUtils.getFillModeFacing().getOpposite())
-               .queueAction(blockPos, ConfigUtils.getFillModeFacing(), false, this.player);
+               .queueAction(var1, ConfigUtils.getFillModeFacing(), false, this.player);
          } else {
-            action = new Action()
-               .setActionSource(ActionManager.ActionSource.FILL)
-               .queueAction(blockPos, this.getPlayerPlacementDirection(), false, this.player);
+            var7 = new Action().setActionSource(ActionManager.ActionSource.FILL).queueAction(var1, this.getPlayerPlacementDirection(), false, this.player);
          }
 
-         ActionManager.INSTANCE.setLook(action.getPlayerLook());
-         ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(action.getNeedWaitModifyLook());
+         ActionManager.INSTANCE.setLook(var7.getPlayerLook());
+         ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(var7.getNeedWaitModifyLook());
          ActionManager.INSTANCE.setWaitForHorizontalLook(false);
          if (ActionManager.INSTANCE.sendQueue(this.player).isWaiting()) {
-            skipIteration.set(true);
+            var2.set(true);
          } else {
-            this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+            this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
          }
       }
    }

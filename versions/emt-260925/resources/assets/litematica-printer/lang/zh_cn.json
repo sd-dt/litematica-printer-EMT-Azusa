@@ -494,5 +494,6 @@
   "litematica_printer.config.donotclickA.button": "§c不要点啊！",
   "litematica_printer.config.donotclickA.hover": "§c千万别点！！！",
   "litematica_printer.config.donotclickB": "§cB-千万别点！",
-  "litematica_printer.config.donotclickB.desc": "§c千万别点！！！"
+  "litematica_printer.config.donotclickB.desc": "§c千万别点！！！",
+  "inventory.sync.template_hint": "模板 = 你指向的容器。不匹配/超量的物品会被丢到地上。"
 }

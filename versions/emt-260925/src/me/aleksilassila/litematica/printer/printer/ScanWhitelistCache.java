@@ -34,7 +34,6 @@ public final class ScanWhitelistCache {
    private final Map<BlockState, Boolean> matchCache = new HashMap<>();
    private int matchModeRevision = -1;
    private static long highlightRefreshTick = Long.MIN_VALUE;
-   private static boolean highlightAllMissing;
    private static final Set<BlockState> highlightStates = new HashSet<>();
 
    private ScanWhitelistCache(Supplier<Boolean> enabledConfig, Supplier<List<String>> listConfig) {
@@ -76,14 +75,13 @@ public final class ScanWhitelistCache {
             }
          }
 
-         return highlightAllMissing || highlightStates.contains(st);
+         return highlightStates.contains(st);
       });
    }
 
    private static void refreshHighlight(long now) {
       if (now != highlightRefreshTick) {
          highlightRefreshTick = now;
-         boolean allMissing = false;
          HashSet<BlockState> states = new HashSet<>();
 
          for (SchematicPlacement placement : DataManager.getSchematicPlacementManager().getAllSchematicsPlacements()) {
@@ -100,9 +98,8 @@ public final class ScanWhitelistCache {
                   selectedMap = accessor.printer$getSelectedEntries();
                }
 
-               if (selectedCats != null && selectedCats.contains(MismatchType.MISSING)) {
-                  allMissing = true;
-                  break;
+               if (selectedCats == null || !selectedCats.contains(MismatchType.MISSING)) {
+                  continue;
                }
 
                for (BlockMismatch mismatch : selectedMap.get(MismatchType.MISSING)) {
@@ -111,8 +108,7 @@ public final class ScanWhitelistCache {
             }
          }
 
-         if (allMissing != highlightAllMissing || !states.equals(highlightStates)) {
-            highlightAllMissing = allMissing;
+         if (!states.equals(highlightStates)) {
             highlightStates.clear();
             highlightStates.addAll(states);
             PRINT.matchCache.clear();
@@ -122,6 +118,6 @@ public final class ScanWhitelistCache {
    }
 
    public static boolean hasHighlight() {
-      return highlightAllMissing || !highlightStates.isEmpty();
+      return !highlightStates.isEmpty();
    }
 }

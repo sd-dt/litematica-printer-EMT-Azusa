@@ -8,7 +8,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -76,34 +75,34 @@ public class ZxyUtils {
    public static void startOrOffSyncInventory() {
       getReadyColor();
       if (client.hitResult != null && client.hitResult.getType() == Type.BLOCK && syncPosList.isEmpty()) {
-         BlockPos pos = ((BlockHitResult)client.hitResult).getBlockPos();
-         BlockState blockState = client.level.getBlockState(pos);
-         Block block = null;
+         BlockPos var0 = ((BlockHitResult)client.hitResult).getBlockPos();
+         BlockState var1 = client.level.getBlockState(var0);
+         Block var2 = null;
          if (client.level != null) {
-            block = client.level.getBlockState(pos).getBlock();
-            BlockEntity blockEntity = client.level.getBlockEntity(pos);
-            boolean isInventory = InventoryUtils.isInventory(client.level, pos);
+            var2 = client.level.getBlockState(var0).getBlock();
+            BlockEntity var3 = client.level.getBlockEntity(var0);
+            boolean var4 = InventoryUtils.isInventory(client.level, var0);
 
             try {
-               label71: {
-                  label53:
-                  if (!isInventory || blockState.getMenuProvider(client.level, pos) != null) {
-                     if (blockEntity instanceof ShulkerBoxBlockEntity entity
+               label73: {
+                  label55:
+                  if (!var4 || var1.getMenuProvider(client.level, var0) != null) {
+                     if (var3 instanceof ShulkerBoxBlockEntity var5
                         && !client.level
                            .noCollision(
-                              Shulker.getProgressDeltaAabb(1.0F, (Direction)blockState.getValue(ShulkerBoxBlock.FACING), 0.0F, 0.5F, Vec3.atBottomCenterOf(pos))
-                                 .move(pos)
+                              Shulker.getProgressDeltaAabb(1.0F, (Direction)var1.getValue(ShulkerBoxBlock.FACING), 0.0F, 0.5F, Vec3.atBottomCenterOf(var0))
+                                 .move(var0)
                                  .deflate(1.0E-6)
                            )
-                        && entity.getAnimationStatus() == AnimationStatus.CLOSED) {
-                        break label53;
+                        && var5.getAnimationStatus() == AnimationStatus.CLOSED) {
+                        break label55;
                      }
 
-                     if (!isInventory) {
+                     if (!var4) {
                         MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_NOT_CONTAINER.getName());
                         return;
                      }
-                     break label71;
+                     break label73;
                   }
 
                   MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_CONTAINER_CANNOT_OPEN.getName());
@@ -114,15 +113,15 @@ public class ZxyUtils {
             }
          }
 
-         String blockName = BuiltInRegistries.BLOCK.getKey(block).toString();
-         syncPosList.addAll(filterBlocksByName(blockName));
+         String var7 = BuiltInRegistries.BLOCK.getKey(var2).toString();
+         syncPosList.addAll(filterBlocksByName(var7));
          if (!syncPosList.isEmpty()) {
             if (client.player == null) {
                return;
             }
 
             client.player.closeContainer();
-            if (!openInv(pos, false)) {
+            if (!openInv(var0, false)) {
                syncPosList = new LinkedHashSet<>();
                return;
             }
@@ -130,6 +129,7 @@ public class ZxyUtils {
             highlightPosList.addAll(syncPosList);
             ModUtils.closeScreen++;
             num = 1;
+            MessageUtils.addMessage(I18n.INVENTORY_SYNC_TEMPLATE_HINT.getName());
          }
       } else if (!syncPosList.isEmpty()) {
          syncPosList.forEach(highlightPosList::remove);
@@ -143,32 +143,29 @@ public class ZxyUtils {
       }
    }
 
-   public static boolean openInv(BlockPos pos, boolean ignoreThePrompt) {
-      if (client.player != null && !PlayerUtils.canInteracted(pos)) {
-         if (!ignoreThePrompt) {
+   public static boolean openInv(BlockPos var0, boolean var1) {
+      if (client.player != null && !PlayerUtils.canInteracted(var0)) {
+         if (!var1) {
             MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_TOO_FAR.getName());
          }
 
          return false;
       } else if (client.gameMode != null) {
-         client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos), Direction.DOWN, pos, false));
+         client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(var0), Direction.DOWN, var0, false));
          return true;
       } else {
          return false;
       }
    }
 
-   public static void itemsCount(Map<ItemStack, Integer> itemsCount, ItemStack itemStack) {
-      Optional<Entry<ItemStack, Integer>> entry = itemsCount.entrySet()
-         .stream()
-         .filter(e -> ItemStack.isSameItemSameComponents(e.getKey(), itemStack))
-         .findFirst();
-      if (entry.isPresent()) {
-         Integer count = entry.get().getValue();
-         count = count + itemStack.getCount();
-         itemsCount.put(entry.get().getKey(), count);
+   public static void itemsCount(Map<ItemStack, Integer> var0, ItemStack var1) {
+      Optional var2 = var0.entrySet().stream().filter(var1x -> ItemStack.isSameItemSameComponents((ItemStack)var1x.getKey(), var1)).findFirst();
+      if (var2.isPresent()) {
+         Integer var3 = (Integer)((Entry)var2.get()).getValue();
+         var3 = var3 + var1.getCount();
+         var0.put((ItemStack)((Entry)var2.get()).getKey(), var3);
       } else {
-         itemsCount.put(itemStack, itemStack.getCount());
+         var0.put(var1, var1.getCount());
       }
    }
 
@@ -186,20 +183,20 @@ public class ZxyUtils {
             targetItemsCount = new HashMap<>();
             targetDisabledSlots = null;
             if (client.player != null && !client.player.containerMenu.equals(client.player.inventoryMenu)) {
-               if (client.player.containerMenu instanceof CrafterMenu crafterMenux && Configs.Special.SYNC_INVENTORY_CRAFTER.getBooleanValue()) {
-                  boolean[] disabled = new boolean[9];
+               if (client.player.containerMenu instanceof CrafterMenu var20 && Configs.Special.SYNC_INVENTORY_CRAFTER.getBooleanValue()) {
+                  boolean[] var23 = new boolean[9];
 
-                  for (int ixx = 0; ixx < disabled.length; ixx++) {
-                     disabled[ixx] = crafterMenux.isSlotDisabled(ixx);
+                  for (int var25 = 0; var25 < var23.length; var25++) {
+                     var23[var25] = var20.isSlotDisabled(var25);
                   }
 
-                  targetDisabledSlots = disabled;
+                  targetDisabledSlots = var23;
                }
 
-               for (int ixx = 0; ixx < ((Slot)client.player.containerMenu.slots.get(0)).container.getContainerSize(); ixx++) {
-                  ItemStack copy = ((Slot)client.player.containerMenu.slots.get(ixx)).getItem().copy();
-                  itemsCount(targetItemsCount, copy);
-                  targetBlockInv.add(copy);
+               for (int var21 = 0; var21 < ((Slot)client.player.containerMenu.slots.get(0)).container.getContainerSize(); var21++) {
+                  ItemStack var24 = ((Slot)client.player.containerMenu.slots.get(var21)).getItem().copy();
+                  itemsCount(targetItemsCount, var24);
+                  targetBlockInv.add(var24);
                }
 
                client.player.closeContainer();
@@ -221,49 +218,49 @@ public class ZxyUtils {
                return;
             }
 
-            NonNullList<Slot> slots = client.player.inventoryMenu.slots;
-            slots.forEach(slot -> itemsCount(playerItemsCount, slot.getItem()));
+            NonNullList var0 = client.player.inventoryMenu.slots;
+            var0.forEach(var0x -> itemsCount(playerItemsCount, ((net.minecraft.world.inventory.Slot)var0x).getItem()));
             if (Configs.Special.SYNC_INVENTORY_CHECK.getBooleanValue()
                && !targetItemsCount.entrySet()
                   .stream()
                   .allMatch(
-                     target -> playerItemsCount.entrySet()
+                     var0x -> playerItemsCount.entrySet()
                            .stream()
-                           .anyMatch(player -> ItemStack.isSameItemSameComponents(player.getKey(), target.getKey()) && target.getValue() <= player.getValue())
+                           .anyMatch(var1x -> ItemStack.isSameItemSameComponents(var1x.getKey(), var0x.getKey()) && var0x.getValue() <= var1x.getValue())
                   )) {
                return;
             }
 
-            List<BlockPos> retryPositions = new ArrayList<>();
-            Iterator<BlockPos> iterator = syncPosList.iterator();
+            ArrayList var1 = new ArrayList();
+            Iterator var2 = syncPosList.iterator();
 
-            while (iterator.hasNext()) {
-               BlockPos pos = iterator.next();
-               if (openInv(pos, true)) {
-                  syncFailCount.remove(pos);
+            while (var2.hasNext()) {
+               BlockPos var26 = (BlockPos)var2.next();
+               if (openInv(var26, true)) {
+                  syncFailCount.remove(var26);
                   ModUtils.closeScreen++;
-                  blockPos = pos;
+                  blockPos = var26;
                   num = 3;
                   break;
                }
 
-               iterator.remove();
-               if (client.player != null && !PlayerUtils.canInteracted(pos)) {
-                  retryPositions.add(pos);
+               var2.remove();
+               if (client.player != null && !PlayerUtils.canInteracted(var26)) {
+                  var1.add(var26);
                } else {
-                  int failCount = syncFailCount.getOrDefault(pos, 0) + 1;
-                  if (failCount >= 5) {
-                     syncFailCount.remove(pos);
-                     highlightPosList.remove(pos);
+                  int var27 = syncFailCount.getOrDefault(var26, 0) + 1;
+                  if (var27 >= 5) {
+                     syncFailCount.remove(var26);
+                     highlightPosList.remove(var26);
                      MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_CONTAINER_CANNOT_OPEN.getName());
                   } else {
-                     syncFailCount.put(pos, failCount);
-                     retryPositions.add(pos);
+                     syncFailCount.put(var26, var27);
+                     var1.add(var26);
                   }
                }
             }
 
-            syncPosList.addAll(retryPositions);
+            syncPosList.addAll(var1);
             if (syncPosList.isEmpty()) {
                num = 0;
                MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_COMPLETE.getName());
@@ -276,69 +273,69 @@ public class ZxyUtils {
             }
 
             syncDeferred = false;
-            AbstractContainerMenu sc = client.player.containerMenu;
-            if (sc.equals(client.player.inventoryMenu)) {
+            AbstractContainerMenu var3 = client.player.containerMenu;
+            if (var3.equals(client.player.inventoryMenu)) {
                return;
             }
 
-            int size;
-            CrafterMenu var10000;
-            label225: {
-               size = Math.min(targetBlockInv.size(), ((Slot)sc.slots.get(0)).container.getContainerSize());
-               if (sc instanceof CrafterMenu m && targetDisabledSlots != null) {
-                  var10000 = m;
-                  break label225;
+            int var4;
+            CrafterMenu var5;
+            label224: {
+               var4 = Math.min(targetBlockInv.size(), ((Slot)var3.slots.get(0)).container.getContainerSize());
+               if (var3 instanceof CrafterMenu var6 && targetDisabledSlots != null) {
+                  var5 = var6;
+                  break label224;
                }
 
-               var10000 = null;
+               var5 = null;
             }
 
-            CrafterMenu crafterMenu = var10000;
-            if (crafterMenu != null && packetBudget <= 0) {
+            CrafterMenu var28 = var5;
+            if (var5 != null && packetBudget <= 0) {
                deferRestOfPass();
                return;
             }
 
-            if (crafterMenu != null) {
-               for (int i = 0; i < 9; i++) {
-                  boolean wantDisabled = targetDisabledSlots[i];
-                  if (!wantDisabled && crafterMenu.isSlotDisabled(i)) {
-                     setCrafterSlotState(crafterMenu, i, true);
-                  } else if (wantDisabled && !crafterMenu.isSlotDisabled(i) && !((Slot)sc.slots.get(i)).getItem().isEmpty()) {
-                     syncClick(sc.containerId, i, 1, ContainerInput.THROW);
+            if (var5 != null) {
+               for (int var7 = 0; var7 < 9; var7++) {
+                  boolean var8 = targetDisabledSlots[var7];
+                  if (!var8 && var28.isSlotDisabled(var7)) {
+                     setCrafterSlotState(var28, var7, true);
+                  } else if (var8 && !var28.isSlotDisabled(var7) && !((Slot)var3.slots.get(var7)).getItem().isEmpty()) {
+                     syncClick(var3.containerId, var7, 1, ContainerInput.THROW);
                   }
                }
 
-               for (int ix = 0; ix < 9; ix++) {
-                  if (targetDisabledSlots[ix] && !crafterMenu.isSlotDisabled(ix)) {
-                     setCrafterSlotState(crafterMenu, ix, false);
+               for (int var29 = 0; var29 < 9; var29++) {
+                  if (targetDisabledSlots[var29] && !var28.isSlotDisabled(var29)) {
+                     setCrafterSlotState(var28, var29, false);
                   }
                }
             }
 
-            int times = 0;
+            int var30 = 0;
 
-            for (int ixx = 0; ixx < size; ixx++) {
+            for (int var31 = 0; var31 < var4; var31++) {
                if (packetBudget <= 0) {
                   deferRestOfPass();
                   return;
                }
 
-               ItemStack item1 = ((Slot)sc.slots.get(ixx)).getItem();
-               ItemStack item2 = targetBlockInv.get(ixx).copy();
-               int currNum = item1.getCount();
-               int tarNum = item2.getCount();
-               boolean same = ItemStack.isSameItemSameComponents(item1, item2.copy()) && !item1.isEmpty();
-               if (!ItemStack.isSameItemSameComponents(item1, item2) || currNum != tarNum) {
-                  if (same) {
-                     while (currNum > tarNum) {
+               ItemStack var9 = ((Slot)var3.slots.get(var31)).getItem();
+               ItemStack var10 = targetBlockInv.get(var31).copy();
+               int var11 = var9.getCount();
+               int var12 = var10.getCount();
+               boolean var13 = ItemStack.isSameItemSameComponents(var9, var10.copy()) && !var9.isEmpty();
+               if (!ItemStack.isSameItemSameComponents(var9, var10) || var11 != var12) {
+                  if (var13) {
+                     while (var11 > var12) {
                         if (packetBudget <= 0) {
                            deferRestOfPass();
                            return;
                         }
 
-                        syncClick(sc.containerId, ixx, 0, ContainerInput.THROW);
-                        currNum--;
+                        syncClick(var3.containerId, var31, 0, ContainerInput.THROW);
+                        var11--;
                      }
                   } else {
                      if (packetBudget <= 0) {
@@ -346,60 +343,60 @@ public class ZxyUtils {
                         return;
                      }
 
-                     syncClick(sc.containerId, ixx, 1, ContainerInput.THROW);
-                     times++;
+                     syncClick(var3.containerId, var31, 1, ContainerInput.THROW);
+                     var30++;
                   }
 
-                  boolean thereAreItems = false;
+                  boolean var14 = false;
 
-                  for (int i1 = size; i1 < sc.slots.size(); i1++) {
-                     ItemStack stack = ((Slot)sc.slots.get(i1)).getItem();
-                     ItemStack currStack = ((Slot)sc.slots.get(ixx)).getItem();
-                     currNum = currStack.getCount();
-                     boolean same2 = thereAreItems = ItemStack.isSameItemSameComponents(item2, stack);
-                     if (same2 && !stack.isEmpty()) {
+                  for (int var15 = var4; var15 < var3.slots.size(); var15++) {
+                     ItemStack var16 = ((Slot)var3.slots.get(var15)).getItem();
+                     ItemStack var17 = ((Slot)var3.slots.get(var31)).getItem();
+                     var11 = var17.getCount();
+                     boolean var18 = var14 = ItemStack.isSameItemSameComponents(var10, var16);
+                     if (var18 && !var16.isEmpty()) {
                         if (packetBudget <= 0) {
                            deferRestOfPass();
                            return;
                         }
 
-                        int i2 = stack.getCount();
-                        syncClick(sc.containerId, i1, 0, ContainerInput.PICKUP);
+                        int var19 = var16.getCount();
+                        syncClick(var3.containerId, var15, 0, ContainerInput.PICKUP);
 
-                        while (currNum < tarNum && i2 > 0) {
-                           syncClick(sc.containerId, ixx, 1, ContainerInput.PICKUP);
-                           currNum++;
-                           i2--;
+                        while (var11 < var12 && var19 > 0) {
+                           syncClick(var3.containerId, var31, 1, ContainerInput.PICKUP);
+                           var11++;
+                           var19--;
                         }
 
-                        syncClick(sc.containerId, i1, 0, ContainerInput.PICKUP);
+                        syncClick(var3.containerId, var15, 0, ContainerInput.PICKUP);
                      }
 
-                     if (currNum != tarNum) {
-                        times++;
+                     if (var11 != var12) {
+                        var30++;
                      }
                   }
 
-                  if (!thereAreItems) {
-                     times++;
+                  if (!var14) {
+                     var30++;
                   }
                }
             }
 
             if (blockPos != null) {
-               if (times == 0) {
+               if (var30 == 0) {
                   syncPosList.remove(blockPos);
                   highlightPosList.remove(blockPos);
                   syncFailCount.remove(blockPos);
                } else {
-                  int failCount = syncFailCount.getOrDefault(blockPos, 0) + 1;
-                  if (failCount >= 5) {
+                  int var32 = syncFailCount.getOrDefault(blockPos, 0) + 1;
+                  if (var32 >= 5) {
                      syncFailCount.remove(blockPos);
                      syncPosList.remove(blockPos);
                      highlightPosList.remove(blockPos);
                      MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_CONTAINER_CANNOT_OPEN.getName());
                   } else {
-                     syncFailCount.put(blockPos, failCount);
+                     syncFailCount.put(blockPos, var32);
                      syncPosList.remove(blockPos);
                      syncPosList.add(blockPos);
                   }
@@ -414,23 +411,23 @@ public class ZxyUtils {
       }
    }
 
-   private static void setCrafterSlotState(CrafterMenu menu, int slot, boolean enabled) {
+   private static void setCrafterSlotState(CrafterMenu var0, int var1, boolean var2) {
       if (client.player != null) {
-         menu.setSlotState(slot, enabled);
-         client.player.connection.send(new ServerboundContainerSlotStateChangedPacket(slot, menu.containerId, enabled));
+         var0.setSlotState(var1, var2);
+         client.player.connection.send(new ServerboundContainerSlotStateChangedPacket(var1, var0.containerId, var2));
       }
    }
 
    private static void ensurePacketBudget() {
-      long tick = client.level == null ? 0L : client.level.getGameTime();
-      if (tick != packetBudgetTick) {
-         packetBudgetTick = tick;
+      long var0 = client.level == null ? 0L : client.level.getGameTime();
+      if (var0 != packetBudgetTick) {
+         packetBudgetTick = var0;
          packetBudget = Math.max(1, Configs.Special.SYNC_PACKET_LIMIT.getIntegerValue());
       }
    }
 
-   private static void syncClick(int containerId, int slot, int button, ContainerInput type) {
-      client.gameMode.handleContainerInput(containerId, slot, button, type, client.player);
+   private static void syncClick(int var0, int var1, int var2, ContainerInput var3) {
+      client.gameMode.handleContainerInput(var0, var1, var2, var3, client.player);
       packetBudget--;
    }
 
@@ -462,14 +459,14 @@ public class ZxyUtils {
                }
 
                if (blockPos != null) {
-                  int failCount = syncFailCount.getOrDefault(blockPos, 0) + 1;
-                  if (failCount >= 5) {
+                  int var0 = syncFailCount.getOrDefault(blockPos, 0) + 1;
+                  if (var0 >= 5) {
                      syncFailCount.remove(blockPos);
                      syncPosList.remove(blockPos);
                      highlightPosList.remove(blockPos);
                      MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_CONTAINER_CANNOT_OPEN.getName());
                   } else {
-                     syncFailCount.put(blockPos, failCount);
+                     syncFailCount.put(blockPos, var0);
                      syncPosList.remove(blockPos);
                      syncPosList.add(blockPos);
                   }
@@ -487,44 +484,44 @@ public class ZxyUtils {
       }
    }
 
-   public static void switchPlayerInvToHotbarAir(int slot) {
+   public static void switchPlayerInvToHotbarAir(int var0) {
       if (client.player != null) {
-         LocalPlayer player = client.player;
-         AbstractContainerMenu sc = player.containerMenu;
-         NonNullList<Slot> slots = sc.slots;
+         LocalPlayer var1 = client.player;
+         AbstractContainerMenu var2 = var1.containerMenu;
+         NonNullList var3 = var2.slots;
 
-         for (int i = sc.equals(player.inventoryMenu) ? 9 : 0; i < slots.size(); i++) {
-            if (((Slot)slots.get(i)).getItem().isEmpty() && ((Slot)slots.get(i)).container instanceof Inventory) {
-               fi.dy.masa.malilib.util.InventoryUtils.swapSlots(sc, i, slot);
+         for (int var4 = var2.equals(var1.inventoryMenu) ? 9 : 0; var4 < var3.size(); var4++) {
+            if (((Slot)var3.get(var4)).getItem().isEmpty() && ((Slot)var3.get(var4)).container instanceof Inventory) {
+               fi.dy.masa.malilib.util.InventoryUtils.swapSlots(var2, var4, var0);
                return;
             }
          }
       }
    }
 
-   public static Collection<BlockPos> filterBlocksByName(String blockName) {
-      Set<BlockPos> blocks = new LinkedHashSet<>();
+   public static Collection<BlockPos> filterBlocksByName(String var0) {
+      LinkedHashSet var1 = new LinkedHashSet();
       if (client.level == null) {
-         return blocks;
+         return var1;
       } else {
-         AreaSelection i = DataManager.getSelectionManager().getCurrentSelection();
-         if (i == null) {
-            return blocks;
+         AreaSelection var2 = DataManager.getSelectionManager().getCurrentSelection();
+         if (var2 == null) {
+            return var1;
          } else {
-            for (Box box : i.getAllSubRegionBoxes()) {
-               if (box.getPos1() != null && box.getPos2() != null) {
-                  PrinterBox printerBox = new PrinterBox(box.getPos1(), box.getPos2());
+            for (Box var4 : var2.getAllSubRegionBoxes()) {
+               if (var4.getPos1() != null && var4.getPos2() != null) {
+                  PrinterBox var5 = new PrinterBox(var4.getPos1(), var4.getPos2());
 
-                  for (int cx = printerBox.minX >> 4; cx <= printerBox.maxX >> 4; cx++) {
-                     for (int cz = printerBox.minZ >> 4; cz <= printerBox.maxZ >> 4; cz++) {
-                        LevelChunk chunk = (LevelChunk)client.level.getChunk(cx, cz, ChunkStatus.FULL, false);
-                        if (chunk != null) {
-                           for (BlockPos pos : chunk.getBlockEntities().keySet()) {
-                              if (printerBox.contains(pos)) {
-                                 BlockState state = chunk.getBlockState(pos);
-                                 if (PinYinSearchUtils.matchName(blockName, state)
-                                    && (!(state.getBlock() instanceof ChestBlock) || state.getValue(ChestBlock.TYPE) != ChestType.RIGHT)) {
-                                    blocks.add(pos);
+                  for (int var6 = var5.minX >> 4; var6 <= var5.maxX >> 4; var6++) {
+                     for (int var7 = var5.minZ >> 4; var7 <= var5.maxZ >> 4; var7++) {
+                        LevelChunk var8 = (LevelChunk)client.level.getChunk(var6, var7, ChunkStatus.FULL, false);
+                        if (var8 != null) {
+                           for (BlockPos var10 : var8.getBlockEntities().keySet()) {
+                              if (var5.contains(var10)) {
+                                 BlockState var11 = var8.getBlockState(var10);
+                                 if (PinYinSearchUtils.matchName(var0, var11)
+                                    && (!(var11.getBlock() instanceof ChestBlock) || var11.getValue(ChestBlock.TYPE) != ChestType.RIGHT)) {
+                                    var1.add(var10);
                                  }
                               }
                            }
@@ -534,7 +531,7 @@ public class ZxyUtils {
                }
             }
 
-            return blocks;
+            return var1;
          }
       }
    }

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.function.Predicate;
 import lombok.Generated;
+import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.DefaultPlaceDirectionType;
 import me.aleksilassila.litematica.printer.interfaces.Implementation;
@@ -53,8 +54,8 @@ public class Action {
    protected ItemStack requiredCreativeStack;
    protected ActionManager.ActionSource actionSource = ActionManager.ActionSource.GENERIC;
 
-   public Action setActionSource(ActionManager.ActionSource actionSource) {
-      this.actionSource = actionSource;
+   public Action setActionSource(ActionManager.ActionSource var1) {
+      this.actionSource = var1;
       return this;
    }
 
@@ -67,28 +68,28 @@ public class Action {
       this.customSides = false;
    }
 
-   public Action setLookRotation(int lookRotation) {
-      this.playerLook = new PlayerLook(lookRotation);
+   public Action setLookRotation(int var1) {
+      this.playerLook = new PlayerLook(var1);
       return this;
    }
 
-   public Action setLookRotation(int lookRotation, float pitch) {
-      this.playerLook = new PlayerLook(BlockUtils.rotationToPlayerYaw(lookRotation), pitch);
+   public Action setLookRotation(int var1, float var2) {
+      this.playerLook = new PlayerLook(BlockUtils.rotationToPlayerYaw(var1), var2);
       return this;
    }
 
-   public Action setLookDirection(Direction lookDirection) {
-      this.playerLook = new PlayerLook(lookDirection);
+   public Action setLookDirection(Direction var1) {
+      this.playerLook = new PlayerLook(var1);
       return this;
    }
 
-   public Action setLookDirection(Direction lookDirectionYaw, Direction lookDirectionPitch) {
-      this.playerLook = new PlayerLook(lookDirectionYaw, lookDirectionPitch);
+   public Action setLookDirection(Direction var1, Direction var2) {
+      this.playerLook = new PlayerLook(var1, var2);
       return this;
    }
 
-   public Action setNeedWaitModifyLook(boolean needWaitModifyLook) {
-      this.needWaitModifyLook = needWaitModifyLook;
+   public Action setNeedWaitModifyLook(boolean var1) {
+      this.needWaitModifyLook = var1;
       return this;
    }
 
@@ -96,14 +97,14 @@ public class Action {
       return this.setNeedWaitModifyLook(true);
    }
 
-   public Action setWaitForHorizontalLook(boolean waitForHorizontalLook) {
-      this.waitForHorizontalLook = waitForHorizontalLook;
+   public Action setWaitForHorizontalLook(boolean var1) {
+      this.waitForHorizontalLook = var1;
       return this;
    }
 
    @Nullable
-   public Item[] getRequiredItems(Block backup) {
-      return this.clickItems == null ? new Item[]{backup.asItem()} : this.clickItems;
+   public Item[] getRequiredItems(Block var1) {
+      return this.clickItems == null ? new Item[]{var1.asItem()} : this.clickItems;
    }
 
    @NotNull
@@ -120,105 +121,105 @@ public class Action {
       return new ArrayList<>(this.getSides().keySet());
    }
 
-   public Action setSides(Axis... axis) {
-      Map<Direction, Vec3> sides = new LinkedHashMap<>();
+   public Action setSides(Axis... var1) {
+      LinkedHashMap var2 = new LinkedHashMap();
 
-      for (Axis a : axis) {
-         for (Direction d : DEFAULT_SIDE_ORDER) {
-            if (d.getAxis() == a) {
-               sides.put(d, new Vec3(0.0, 0.0, 0.0));
+      for (Axis var6 : var1) {
+         for (Direction var10 : DEFAULT_SIDE_ORDER) {
+            if (var10.getAxis() == var6) {
+               var2.put(var10, new Vec3(0.0, 0.0, 0.0));
             }
          }
       }
 
-      this.sides = sides;
+      this.sides = var2;
       this.customSides = true;
       return this;
    }
 
-   public Action setSides(Map<Direction, Vec3> sides) {
-      this.sides = copySidesInDefaultOrder(sides);
+   public Action setSides(Map<Direction, Vec3> var1) {
+      this.sides = copySidesInDefaultOrder(var1);
       this.customSides = true;
       return this;
    }
 
-   public Action setSides(Direction side, Vec3 offset) {
+   public Action setSides(Direction var1, Vec3 var2) {
       this.sides = new LinkedHashMap<>();
-      this.sides.put(side, offset);
+      this.sides.put(var1, var2);
       this.customSides = true;
       return this;
    }
 
-   public Action setSides(Direction... directions) {
-      Map<Direction, Vec3> sides = new LinkedHashMap<>();
+   public Action setSides(Direction... var1) {
+      LinkedHashMap var2 = new LinkedHashMap();
 
-      for (Direction d : directions) {
-         sides.put(d, new Vec3(0.0, 0.0, 0.0));
+      for (Direction var6 : var1) {
+         var2.put(var6, new Vec3(0.0, 0.0, 0.0));
       }
 
-      this.sides = sides;
+      this.sides = var2;
       this.customSides = true;
       return this;
    }
 
    @Nullable
-   public Direction getValidSide(ClientLevel world, BlockPos pos) {
+   public Direction getValidSide(ClientLevel var1, BlockPos var2) {
       if (this.fixedSide != null) {
          return this.fixedSide;
       } else {
          if (!this.customSides && this.playerLook == null) {
-            Direction forcedDirection = getForcedDirection();
-            if (forcedDirection != null) {
-               return forcedDirection;
+            Direction var3 = getForcedDirection();
+            if (var3 != null) {
+               return var3;
             }
          }
 
-         List<Direction> orderedSides = this.getOrderedSides();
-         if (Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport) {
-            return orderedSides.isEmpty() ? null : orderedSides.get(0);
+         List var13 = this.getOrderedSides();
+         if (Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport && ActionManager.INSTANCE.canUseInAirPlacement(var2)) {
+            return var13.isEmpty() ? null : (Direction)var13.get(0);
          } else {
-            Direction firstValidSide = null;
-            BlockState currentState = world.getBlockState(pos);
+            Direction var4 = null;
+            BlockState var5 = var1.getBlockState(var2);
 
-            for (Direction side : orderedSides) {
-               BlockPos neighborPos = pos.relative(side);
-               BlockState neighborState = world.getBlockState(neighborPos);
-               boolean liquidSupport = this.clickLiquidSupport && !neighborState.getFluidState().isEmpty();
-               boolean clickable = BlockUtils.canBeClicked(world, neighborPos) || liquidSupport;
-               boolean replaceable = BlockUtils.isReplaceable(neighborState) && !liquidSupport;
-               if (clickable && !replaceable) {
-                  if (firstValidSide == null) {
-                     firstValidSide = side;
+            for (Direction var7 : (java.util.List<Direction>)var13) {
+               BlockPos var8 = var2.relative(var7);
+               BlockState var9 = var1.getBlockState(var8);
+               boolean var10 = this.clickLiquidSupport && !var9.getFluidState().isEmpty();
+               boolean var11 = BlockUtils.canBeClicked(var1, var8) || var10;
+               boolean var12 = BlockUtils.isReplaceable(var9) && !var10;
+               if (var11 && !var12) {
+                  if (var4 == null) {
+                     var4 = var7;
                   }
 
-                  if (!Implementation.isInteractive(neighborState.getBlock()) && currentState.canSurvive(world, pos)) {
-                     return side;
+                  if (!Implementation.isInteractive(var9.getBlock()) && var5.canSurvive(var1, var2)) {
+                     return var7;
                   }
                }
             }
 
-            return firstValidSide;
+            return var4;
          }
       }
    }
 
    @Nullable
    private static Direction getForcedDirection() {
-      DefaultPlaceDirectionType forcedDirection = (DefaultPlaceDirectionType)Configs.Print.PLACE_DEFAULT_DIRECTION.getOptionListValue();
-      return forcedDirection != null ? forcedDirection.toDirection() : null;
+      DefaultPlaceDirectionType var0 = (DefaultPlaceDirectionType)Configs.Print.PLACE_DEFAULT_DIRECTION.getOptionListValue();
+      return var0 != null ? var0.toDirection() : null;
    }
 
-   public Action setItem(Item item) {
-      return this.setItems(item);
+   public Action setItem(Item var1) {
+      return this.setItems(var1);
    }
 
-   public Action setItems(Item... items) {
-      this.clickItems = items;
+   public Action setItems(Item... var1) {
+      this.clickItems = var1;
       return this;
    }
 
-   public Action setRequiresSupport(boolean requiresSupport) {
-      this.requiresSupport = requiresSupport;
+   public Action setRequiresSupport(boolean var1) {
+      this.requiresSupport = var1;
       return this;
    }
 
@@ -230,8 +231,8 @@ public class Action {
       return this.setRequiresSupport(true);
    }
 
-   public Action setClickLiquidSupport(boolean clickLiquidSupport) {
-      this.clickLiquidSupport = clickLiquidSupport;
+   public Action setClickLiquidSupport(boolean var1) {
+      this.clickLiquidSupport = var1;
       return this;
    }
 
@@ -239,13 +240,13 @@ public class Action {
       return this.setClickLiquidSupport(true);
    }
 
-   public Action setFixedSide(@Nullable Direction fixedSide) {
-      this.fixedSide = fixedSide;
+   public Action setFixedSide(@Nullable Direction var1) {
+      this.fixedSide = var1;
       return this;
    }
 
-   public Action setShift(boolean useShift) {
-      this.shift = useShift;
+   public Action setShift(boolean var1) {
+      this.shift = var1;
       return this;
    }
 
@@ -253,63 +254,47 @@ public class Action {
       return this.setShift(true);
    }
 
-   public Action setRequiredStackPredicate(@Nullable Predicate<ItemStack> requiredStackPredicate) {
-      this.requiredStackPredicate = requiredStackPredicate;
+   public Action setRequiredStackPredicate(@Nullable Predicate<ItemStack> var1) {
+      this.requiredStackPredicate = var1;
       return this;
    }
 
-   public Action setRequiredCreativeStack(@Nullable ItemStack requiredCreativeStack) {
-      this.requiredCreativeStack = requiredCreativeStack == null ? null : requiredCreativeStack.copy();
+   public Action setRequiredCreativeStack(@Nullable ItemStack var1) {
+      this.requiredCreativeStack = var1 == null ? null : var1.copy();
       return this;
    }
 
-   public Action setConsumeEffectiveExecution(boolean consumeEffectiveExecution) {
-      this.consumeEffectiveExecution = consumeEffectiveExecution;
+   public Action setConsumeEffectiveExecution(boolean var1) {
+      this.consumeEffectiveExecution = var1;
       return this;
    }
 
-   public Action setCooldownTicksOverride(int cooldownTicksOverride) {
-      this.cooldownTicksOverride = cooldownTicksOverride;
+   public Action setCooldownTicksOverride(int var1) {
+      this.cooldownTicksOverride = var1;
       return this;
    }
 
-   public Action setClickRepeatCount(int clickRepeatCount) {
-      this.clickRepeatCount = Math.max(1, clickRepeatCount);
+   public Action setClickRepeatCount(int var1) {
+      this.clickRepeatCount = Math.max(1, var1);
       return this;
    }
 
-   public Action queueAction(@NotNull BlockPos blockPos, @NotNull Direction side, boolean useShift, @NotNull LocalPlayer player) {
-      return this.queueAction(blockPos, side, useShift, player, null);
+   public Action queueAction(@NotNull BlockPos var1, @NotNull Direction var2, boolean var3, @NotNull LocalPlayer var4) {
+      return this.queueAction(var1, var2, var3, var4, null);
    }
 
-   public Action queueAction(@NotNull BlockPos blockPos, @NotNull Direction side, boolean useShift, @NotNull LocalPlayer player, @Nullable Item[] expectedItems) {
-      if (Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport) {
+   public Action queueAction(@NotNull BlockPos var1, @NotNull Direction var2, boolean var3, @NotNull LocalPlayer var4, @Nullable Item[] var5) {
+      if (Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport && ActionManager.INSTANCE.canUseInAirPlacement(var1)) {
          ActionManager.INSTANCE
-            .queueClick(
-               blockPos,
-               side.getOpposite(),
-               this.getSides().getOrDefault(side, Vec3.ZERO),
-               useShift,
-               this.clickRepeatCount,
-               expectedItems,
-               this.actionSource,
-               true
-            );
+            .queueClick(var1, var2.getOpposite(), this.getSides().getOrDefault(var2, Vec3.ZERO), var3, this.clickRepeatCount, var5, this.actionSource, true);
       } else {
-         ActionManager.INSTANCE
-            .queueClick(
-               blockPos.relative(side),
-               side.getOpposite(),
-               this.getSides().getOrDefault(side, Vec3.ZERO),
-               useShift,
-               this.clickRepeatCount,
-               expectedItems,
-               this.actionSource
-            );
+         BlockPos var6 = var1.relative(var2);
+         if (canClickAdjacentNeighbor(var6)) {
+            ActionManager.INSTANCE
+               .queueClick(var6, var2.getOpposite(), this.getSides().getOrDefault(var2, Vec3.ZERO), var3, this.clickRepeatCount, var5, this.actionSource);
+         }
       }
 
-      // 动作声明了物品栈约束（例如炼药锅只认水瓶）时必须真正接进队列；
-      // 只存字段不接线 = 看起来支持、实际不生效
       if (this.requiredStackPredicate != null) {
          ActionManager.INSTANCE.setExpectedStackPredicate(this.requiredStackPredicate);
       }
@@ -317,32 +302,42 @@ public class Action {
       return this;
    }
 
-   @NotNull
-   private static Map<Direction, Vec3> createDefaultSides() {
-      Map<Direction, Vec3> sides = new LinkedHashMap<>();
-
-      for (Direction direction : DEFAULT_SIDE_ORDER) {
-         sides.put(direction, Vec3.ZERO);
+   private static boolean canClickAdjacentNeighbor(BlockPos var0) {
+      ClientLevel var1 = Reference.MINECRAFT.level;
+      if (var1 == null) {
+         return false;
+      } else {
+         BlockState var2 = var1.getBlockState(var0);
+         return BlockUtils.canBeClicked(var1, var0) && !BlockUtils.isReplaceable(var2);
       }
-
-      return sides;
    }
 
    @NotNull
-   private static Map<Direction, Vec3> copySidesInDefaultOrder(@NotNull Map<Direction, Vec3> source) {
-      Map<Direction, Vec3> ordered = new LinkedHashMap<>();
+   private static Map<Direction, Vec3> createDefaultSides() {
+      LinkedHashMap var0 = new LinkedHashMap();
 
-      for (Direction direction : DEFAULT_SIDE_ORDER) {
-         if (source.containsKey(direction)) {
-            ordered.put(direction, source.get(direction));
+      for (Direction var4 : DEFAULT_SIDE_ORDER) {
+         var0.put(var4, Vec3.ZERO);
+      }
+
+      return var0;
+   }
+
+   @NotNull
+   private static Map<Direction, Vec3> copySidesInDefaultOrder(@NotNull Map<Direction, Vec3> var0) {
+      LinkedHashMap var1 = new LinkedHashMap();
+
+      for (Direction var5 : DEFAULT_SIDE_ORDER) {
+         if (var0.containsKey(var5)) {
+            var1.put(var5, (Vec3)var0.get(var5));
          }
       }
 
-      for (Entry<Direction, Vec3> entry : source.entrySet()) {
-         ordered.putIfAbsent(entry.getKey(), entry.getValue());
+      for (Entry var7 : var0.entrySet()) {
+         var1.putIfAbsent((Direction)var7.getKey(), (Vec3)var7.getValue());
       }
 
-      return ordered;
+      return var1;
    }
 
    @Nullable

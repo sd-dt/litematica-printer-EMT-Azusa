@@ -492,5 +492,6 @@
   "litematica_printer.config.donotclickA.button": "§c慎莫按哉！",
   "litematica_printer.config.donotclickA.hover": "§c萬勿按之！！！",
   "litematica_printer.config.donotclickB": "§cB-慎莫按！",
-  "litematica_printer.config.donotclickB.desc": "§c萬勿按之！！！"
+  "litematica_printer.config.donotclickB.desc": "§c萬勿按之！！！",
+  "inventory.sync.template_hint": "模板 = 汝所指之容器。不合與過量者，棄之於地。"
 }

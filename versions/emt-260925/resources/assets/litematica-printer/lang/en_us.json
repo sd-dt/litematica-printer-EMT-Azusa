@@ -494,5 +494,6 @@
   "litematica_printer.config.donotclickA.button": "§cDO NOT CLICK IT!",
   "litematica_printer.config.donotclickA.hover": "§cSERIOUSLY, DO NOT CLICK!!!",
   "litematica_printer.config.donotclickB": "§cB-DO NOT CLICK!",
-  "litematica_printer.config.donotclickB.desc": "§cSERIOUSLY, DO NOT CLICK!!!"
+  "litematica_printer.config.donotclickB.desc": "§cSERIOUSLY, DO NOT CLICK!!!",
+  "inventory.sync.template_hint": "Template = the container you are pointing at. Mismatched / excess items are dropped on the ground."
 }

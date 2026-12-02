@@ -20,6 +20,7 @@ public class I18n {
    public static final I18n INVENTORY_SYNC_NOT_CONTAINER = of("inventory.sync.not_container");
    public static final I18n INVENTORY_SYNC_TOO_FAR = of("inventory.sync.too_far");
    public static final I18n INVENTORY_SYNC_REMAINING = of("inventory.sync.remaining");
+   public static final I18n INVENTORY_SYNC_TEMPLATE_HINT = of("inventory.sync.template_hint");
    public static final I18n INVENTORY_BACKPACK_FULL = of("inventory.backpack_full");
    public static final I18n INVENTORY_SHULKER_PRESELECT = of("inventory.shulker_preselect");
    public static final I18n INVENTORY_SHULKER_OPEN_FAILED = of("inventory.shulker_open_failed");

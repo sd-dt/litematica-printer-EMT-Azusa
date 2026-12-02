@@ -19,6 +19,7 @@ import net.minecraft.world.entity.monster.Shulker;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -33,25 +34,10 @@ import net.minecraft.world.phys.Vec3;
 public class InventoryUtils {
    private static final int AUTOMATED_QUICK_SHULKER_SCREEN_PROTECTION_TIMEOUT_TICKS = 40;
    private static final long QUICK_SHULKER_SEARCH_TIMEOUT_NANOS = 1000000000L;
-   /**
-    * 开盒后等服务器把容器界面发过来的超时（3 秒）：超时说明这次开盒没成功，必须复位，
-    * 否则 isOpenHandler 会一直卡住（打印机停摆，而且之后玩家自己开的容器会被误当成"我们开的盒"去搬运）。
-    */
    private static final long QUICK_SHULKER_OPEN_TIMEOUT_NANOS = 3000000000L;
-   /**
-    * 背包满（快捷潜影盒取不出东西）之后的退避 tick 数（5 秒）：不再反复开盒打断打印。
-    */
    private static final int QUICK_SHULKER_FULL_BACKOFF_TICKS = 100;
-   /**
-    * 开盒点击没被服务端响应（盒子没开、容器也没来）时的重试间隔与次数。
-    * 第一次点击可能被服务端插件/反作弊吞掉或赶上服务端卡顿，单次点击就判失败在实测里表现为「经常打开失败」。
-    */
    private static final long QUICK_SHULKER_OPEN_RETRY_INTERVAL_NANOS = 500000000L;
    private static final int QUICK_SHULKER_OPEN_MAX_ATTEMPTS = 3;
-   /**
-    * 开盒失败后的退避 tick 数（2 秒）：短时间内别反复开盒，
-    * 免得连续失败刷屏、每次都把打印打断 3 秒。
-    */
    private static final int QUICK_SHULKER_OPEN_FAIL_BACKOFF_TICKS = 40;
    private static int shulkerCooldown = 0;
    private static int quickShulkerOpenAttempts;
@@ -72,32 +58,32 @@ public class InventoryUtils {
    private static int quickShulkerEmptySlots;
    private static boolean quickShulkerHasNonShulkerItem;
 
-   public static boolean isInventory(Level world, BlockPos pos) {
-      return fi.dy.masa.malilib.util.InventoryUtils.getInventory(world, pos) != null;
+   public static boolean isInventory(Level var0, BlockPos var1) {
+      return fi.dy.masa.malilib.util.InventoryUtils.getInventory(var0, var1) != null;
    }
 
-   public static boolean canOpenInv(BlockPos pos) {
+   public static boolean canOpenInv(BlockPos var0) {
       if (client.level != null) {
-         BlockState blockState = client.level.getBlockState(pos);
-         BlockEntity blockEntity = client.level.getBlockEntity(pos);
-         boolean isInventory = isInventory(client.level, pos);
+         BlockState var1 = client.level.getBlockState(var0);
+         BlockEntity var2 = client.level.getBlockEntity(var0);
+         boolean var3 = isInventory(client.level, var0);
 
          try {
-            if (isInventory && blockState.getMenuProvider(client.level, pos) == null) {
+            if (var3 && var1.getMenuProvider(client.level, var0) == null) {
                return false;
             } else {
-               if (blockEntity instanceof ShulkerBoxBlockEntity entity
+               if (var2 instanceof ShulkerBoxBlockEntity var4
                   && !client.level
                      .noCollision(
-                        Shulker.getProgressDeltaAabb(1.0F, (Direction)blockState.getValue(BlockStateProperties.FACING), 0.0F, 0.5F, Vec3.atBottomCenterOf(pos))
-                           .move(pos)
+                        Shulker.getProgressDeltaAabb(1.0F, (Direction)var1.getValue(BlockStateProperties.FACING), 0.0F, 0.5F, Vec3.atBottomCenterOf(var0))
+                           .move(var0)
                            .deflate(1.0E-6)
                      )
-                  && entity.getAnimationStatus() == AnimationStatus.CLOSED) {
+                  && var4.getAnimationStatus() == AnimationStatus.CLOSED) {
                   return false;
                }
 
-               return isInventory;
+               return var3;
             }
          } catch (Exception var5) {
             return false;
@@ -107,25 +93,19 @@ public class InventoryUtils {
       }
    }
 
-   public static void addQuickShulkerDemand(Item item) {
+   public static void addQuickShulkerDemand(Item var0) {
       if (lastNeedItemList.isEmpty() && Configs.Core.QUICK_SHULKER.getBooleanValue()) {
          quickShulkerSearchDeadlineNanos = System.nanoTime() + 1000000000L;
       }
 
-      lastNeedItemList.add(item);
+      lastNeedItemList.add(var0);
    }
 
    public static boolean shouldSuppressContainerScreen() {
-      LocalPlayer player = client.player;
-      if (!automatedQuickShulkerScreenProtection || player == null || !isOpenHandler) {
-         return false;
-      }
-
-      // ★ 不能只靠 containerMenu 判断：打开容器的数据包到达时，菜单对象可能比屏幕晚一拍才挂到
-      //   player 上，单看 containerMenu 会"有概率"漏判 —— 快捷潜影盒的容器界面真的弹出来，
-      //   画面里就飘着「潜影盒」标题（用户反馈的"三个字飘在半空中"）。
-      //   保护窗口（beginAutomatedQuickShulkerScreenProtection 后 40 tick）内一律按自动开盒处理。
-      return automatedQuickShulkerScreenProtectionTimeout > 0 || !player.containerMenu.equals(player.inventoryMenu);
+      LocalPlayer var0 = client.player;
+      return automatedQuickShulkerScreenProtection && var0 != null && isOpenHandler
+         ? automatedQuickShulkerScreenProtectionTimeout > 0 || !var0.containerMenu.equals(var0.inventoryMenu)
+         : false;
    }
 
    public static void beginAutomatedQuickShulkerScreenProtection() {
@@ -136,8 +116,8 @@ public class InventoryUtils {
       protectedScreen = client.gui.screen();
    }
 
-   public static boolean shouldPreserveAutomatedQuickShulkerScreenOnClose(Screen screen) {
-      if (automatedQuickShulkerScreenProtection && preserveAutomatedQuickShulkerScreenOnClose && screen == null) {
+   public static boolean shouldPreserveAutomatedQuickShulkerScreenOnClose(Screen var0) {
+      if (automatedQuickShulkerScreenProtection && preserveAutomatedQuickShulkerScreenOnClose && var0 == null) {
          preserveAutomatedQuickShulkerScreenOnClose = false;
          automatedQuickShulkerScreenProtection = false;
          automatedQuickShulkerScreenProtectionTimeout = 0;
@@ -148,15 +128,15 @@ public class InventoryUtils {
       }
    }
 
-   public static void closeAutomatedQuickShulkerContainer(LocalPlayer player) {
+   public static void closeAutomatedQuickShulkerContainer(LocalPlayer var0) {
       if (!automatedQuickShulkerOpened) {
          clearAutomatedQuickShulkerScreenProtection();
       } else if (!automatedQuickShulkerScreenProtection) {
-         player.closeContainer();
+         var0.closeContainer();
          automatedQuickShulkerOpened = false;
       } else {
          preserveAutomatedQuickShulkerScreenOnClose = protectedScreen != null;
-         player.closeContainer();
+         var0.closeContainer();
          automatedQuickShulkerScreenProtection = false;
          automatedQuickShulkerOpened = false;
          automatedQuickShulkerScreenProtectionTimeout = 0;
@@ -174,63 +154,61 @@ public class InventoryUtils {
    }
 
    public static boolean switchItem() {
-      // 背包满退避中就先别再开盒了 —— 每次开盒都会打断打印（tick 循环整段跳过），而背包没地方放，取出也白取。
-      if (quickShulkerFullBackoffTicks > 0 || quickShulkerOpenFailBackoffTicks > 0) {
+      if (quickShulkerFullBackoffTicks <= 0 && quickShulkerOpenFailBackoffTicks <= 0) {
+         if (!lastNeedItemList.isEmpty() && !isOpenHandler) {
+            LocalPlayer var0 = client.player;
+            if (!var0.containerMenu.equals(var0.inventoryMenu)) {
+               return false;
+            }
+
+            if (Configs.Core.QUICK_SHULKER.getBooleanValue() && openShulker(lastNeedItemList)) {
+               return true;
+            }
+         }
+
+         return false;
+      } else {
          return false;
       }
-
-      if (!lastNeedItemList.isEmpty() && !isOpenHandler) {
-         LocalPlayer player = client.player;
-         if (!player.containerMenu.equals(player.inventoryMenu)) {
-            return false;
-         }
-
-         if (Configs.Core.QUICK_SHULKER.getBooleanValue() && openShulker(lastNeedItemList)) {
-            return true;
-         }
-      }
-
-      return false;
    }
 
    public static void switchInv() {
-      LocalPlayer player = Minecraft.getInstance().player;
-      AbstractContainerMenu sc = player.containerMenu;
-      if (!sc.equals(player.inventoryMenu)) {
-         NonNullList<Slot> slots = sc.slots;
-         int maxStacks = Configs.Core.QUICK_SHULKER_MAX_STACKS.getIntegerValue();
-         int allowedStacks = quickShulkerEmptySlots > 0 ? Math.min(maxStacks, quickShulkerEmptySlots) : (quickShulkerHasNonShulkerItem ? 1 : 0);
-         if (allowedStacks == 0) {
+      LocalPlayer var0 = Minecraft.getInstance().player;
+      AbstractContainerMenu var1 = var0.containerMenu;
+      if (!var1.equals(var0.inventoryMenu)) {
+         NonNullList var2 = var1.slots;
+         int var3 = Configs.Core.QUICK_SHULKER_MAX_STACKS.getIntegerValue();
+         int var4 = quickShulkerEmptySlots > 0 ? Math.min(var3, quickShulkerEmptySlots) : (quickShulkerHasNonShulkerItem ? 1 : 0);
+         if (var4 == 0) {
             MessageUtils.setOverlayMessage(I18n.INVENTORY_BACKPACK_FULL.getName());
-            quickShulkerFullBackoffTicks = QUICK_SHULKER_FULL_BACKOFF_TICKS;
-            finishQuickShulkerTransfer(player);
+            quickShulkerFullBackoffTicks = 100;
+            finishQuickShulkerTransfer(var0);
          } else {
-            int movedStacks = 0;
+            int var5 = 0;
 
-            for (Item item : lastNeedItemList) {
-               for (int y = 0; y < ((Slot)slots.get(0)).container.getContainerSize() && movedStacks < allowedStacks; y++) {
-                  ItemStack source = ((Slot)slots.get(y)).getItem();
-                  if (source.getItem().equals(item)) {
+            for (Item var7 : lastNeedItemList) {
+               for (int var8 = 0; var8 < ((Slot)var2.get(0)).container.getContainerSize() && var5 < var4; var8++) {
+                  ItemStack var9 = ((Slot)var2.get(var8)).getItem();
+                  if (var9.getItem().equals(var7)) {
                      try {
                         if (quickShulkerEmptySlots > 0) {
-                           client.gameMode.handleContainerInput(sc.containerId, y, 0, ContainerInput.QUICK_MOVE, player);
-                           movedStacks++;
+                           client.gameMode.handleContainerInput(var1.containerId, var8, 0, ContainerInput.QUICK_MOVE, var0);
+                           var5++;
                         } else {
                            if (InventoryUtilsAccessor.getPICK_BLOCKABLE_SLOTS().isEmpty()) {
                               break;
                            }
 
-                           // 背包满：把盒里这一格与快捷栏某一格「交换」取出来（潜影盒不能套潜影盒，所以必须避开潜影盒槽）
-                           int c = quickShulkerSwapTargetSlot(player);
-                           if (c == -1) {
+                           int var10 = quickShulkerSwapTargetSlot(var0);
+                           if (var10 == -1) {
                               MessageUtils.setOverlayMessage(I18n.INVENTORY_BACKPACK_FULL.getName());
-                              quickShulkerFullBackoffTicks = QUICK_SHULKER_FULL_BACKOFF_TICKS;
+                              quickShulkerFullBackoffTicks = 100;
                               break;
-                           } else {
-                              fi.dy.masa.malilib.util.InventoryUtils.swapSlots(sc, y, c);
-                              me.aleksilassila.litematica.printer.utils.InventoryUtils.setSelectedSlot(player.getInventory(), c);
-                              movedStacks++;
                            }
+
+                           fi.dy.masa.malilib.util.InventoryUtils.swapSlots(var1, var8, var10);
+                           me.aleksilassila.litematica.printer.utils.InventoryUtils.setSelectedSlot(var0.getInventory(), var10);
+                           var5++;
                         }
                      } catch (Exception var11) {
                         System.out.println("切换物品异常");
@@ -239,39 +217,37 @@ public class InventoryUtils {
                }
             }
 
-            finishQuickShulkerTransfer(player);
+            finishQuickShulkerTransfer(var0);
          }
       }
    }
 
-   private static int quickShulkerSwapTargetSlot(LocalPlayer player) {
-      Inventory inventory = player.getInventory();
-      int selected = me.aleksilassila.litematica.printer.utils.InventoryUtils.getSelectedSlot(inventory);
-      if (isQuickShulkerSwapCandidate(inventory, selected)) {
-         return selected;
-      }
-
-      for (int slot = 0; slot < 9; slot++) {
-         if (slot != selected && isQuickShulkerSwapCandidate(inventory, slot)) {
-            return slot;
+   private static int quickShulkerSwapTargetSlot(LocalPlayer var0) {
+      Inventory var1 = var0.getInventory();
+      int var2 = me.aleksilassila.litematica.printer.utils.InventoryUtils.getSelectedSlot(var1);
+      if (isQuickShulkerSwapCandidate(var1, var2)) {
+         return var2;
+      } else {
+         for (int var3 = 0; var3 < 9; var3++) {
+            if (var3 != var2 && isQuickShulkerSwapCandidate(var1, var3)) {
+               return var3;
+            }
          }
-      }
 
-      return -1;
+         return -1;
+      }
    }
 
-
-   private static boolean isQuickShulkerSwapCandidate(Inventory inventory, int hotbarSlot) {
-      if (hotbarSlot < 0 || hotbarSlot > 8) {
+   private static boolean isQuickShulkerSwapCandidate(Inventory var0, int var1) {
+      if (var1 >= 0 && var1 <= 8) {
+         ItemStack var2 = var0.getItem(var1);
+         return !var2.isEmpty() && !BuiltInRegistries.ITEM.getKey(var2.getItem()).toString().contains("shulker_box");
+      } else {
          return false;
       }
-
-      ItemStack stack = inventory.getItem(hotbarSlot);
-      return !stack.isEmpty() && !BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().contains("shulker_box");
    }
 
-
-   private static void finishQuickShulkerTransfer(LocalPlayer player) {
+   private static void finishQuickShulkerTransfer(LocalPlayer var0) {
       shulkerBoxSlot = -1;
       quickShulkerEmptySlots = 0;
       quickShulkerHasNonShulkerItem = false;
@@ -281,139 +257,145 @@ public class InventoryUtils {
       quickShulkerOpenAttempts = 0;
       quickShulkerNextAttemptNanos = 0L;
       isOpenHandler = false;
-      HandRestockShulkerCompat.onQuickShulkerTransferFinished(player);
-      AbstractContainerMenu currentMenu = player.containerMenu;
-      if (!currentMenu.equals(player.inventoryMenu)) {
-         closeAutomatedQuickShulkerContainer(player);
+      HandRestockShulkerCompat.onQuickShulkerTransferFinished(var0);
+      AbstractContainerMenu var1 = var0.containerMenu;
+      if (!var1.equals(var0.inventoryMenu)) {
+         closeAutomatedQuickShulkerContainer(var0);
       } else {
          clearAutomatedQuickShulkerScreenProtection();
       }
    }
 
-   private static void snapshotQuickShulkerInventory(Inventory inventory) {
+   private static void snapshotQuickShulkerInventory(Inventory var0) {
       quickShulkerEmptySlots = 0;
       quickShulkerHasNonShulkerItem = false;
 
-      for (int slot = 0; slot < Math.min(36, inventory.getContainerSize()); slot++) {
-         ItemStack stack = inventory.getItem(slot);
-         if (stack.isEmpty()) {
+      for (int var1 = 0; var1 < Math.min(36, var0.getContainerSize()); var1++) {
+         ItemStack var2 = var0.getItem(var1);
+         if (var2.isEmpty()) {
             quickShulkerEmptySlots++;
-         } else if (!BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().contains("shulker_box")) {
+         } else if (!BuiltInRegistries.ITEM.getKey(var2.getItem()).toString().contains("shulker_box")) {
             quickShulkerHasNonShulkerItem = true;
          }
       }
    }
 
-   private static boolean openShulker(HashSet<Item> items) {
+   private static boolean openShulker(HashSet<Item> var0) {
       if (shulkerCooldown > 0) {
          return false;
+      } else {
+         LocalPlayer var1 = client.player;
+         if (var1 == null || client.gameMode == null) {
+            return false;
+         } else if (!var1.containerMenu.equals(var1.inventoryMenu)) {
+            return false;
+         } else if (!var1.containerMenu.getCarried().isEmpty()) {
+            flushCarriedItem(var1);
+            return false;
+         } else {
+            int var2 = findShulkerSlotContaining(var0);
+            if (var2 < 0) {
+               return false;
+            } else {
+               try {
+                  quickShulkerOpenAttempts = 1;
+                  quickShulkerOpenDeadlineNanos = System.nanoTime() + 3000000000L;
+                  return sendOpenShulkerClick(var1, ((Slot)var1.inventoryMenu.slots.get(var2)).getItem(), var2);
+               } catch (Exception var4) {
+                  return false;
+               }
+            }
+         }
       }
+   }
 
-      LocalPlayer player = client.player;
-      if (player == null || client.gameMode == null) {
+   private static boolean flushCarriedItem(LocalPlayer var0) {
+      InventoryMenu var1 = var0.inventoryMenu;
+      if (var1.getCarried().isEmpty()) {
+         return true;
+      } else if (client.gameMode == null) {
          return false;
-      }
+      } else if (shulkerBoxSlot >= 9 && shulkerBoxSlot < var1.slots.size() && ((Slot)var1.slots.get(shulkerBoxSlot)).getItem().isEmpty()) {
+         client.gameMode.handleContainerInput(var1.containerId, shulkerBoxSlot, 0, ContainerInput.PICKUP, var0);
+         return true;
+      } else {
+         for (int var2 = 9; var2 < 45 && var2 < var1.slots.size(); var2++) {
+            if (((Slot)var1.slots.get(var2)).getItem().isEmpty()) {
+               client.gameMode.handleContainerInput(var1.containerId, var2, 0, ContainerInput.PICKUP, var0);
+               return true;
+            }
+         }
 
-      // 只在自己背包界面里开盒；光标上还挂着东西时点盒子会先把光标物品放下/换位，必须等光标清空
-      if (!player.containerMenu.equals(player.inventoryMenu) || !player.containerMenu.getCarried().isEmpty()) {
-         return false;
-      }
-
-      int slot = findShulkerSlotContaining(items);
-      if (slot < 0) {
-         return false;
-      }
-
-      try {
-         quickShulkerOpenAttempts = 1;
-         quickShulkerOpenDeadlineNanos = System.nanoTime() + QUICK_SHULKER_OPEN_TIMEOUT_NANOS;
-         return sendOpenShulkerClick(player, player.inventoryMenu.slots.get(slot).getItem(), slot);
-      } catch (Exception var9) {
          return false;
       }
    }
 
-   /** 在背包（含快捷栏/副手）里找一盒装着所需物品的潜影盒；找不到返回 -1 */
-   private static int findShulkerSlotContaining(HashSet<Item> items) {
-      LocalPlayer player = client.player;
-      if (player == null || player.inventoryMenu == null) {
+   private static int findShulkerSlotContaining(HashSet<Item> var0) {
+      LocalPlayer var1 = client.player;
+      if (var1 != null && var1.inventoryMenu != null) {
+         InventoryMenu var2 = var1.inventoryMenu;
+
+         for (int var3 = 9; var3 < var2.slots.size(); var3++) {
+            ItemStack var4 = ((Slot)var2.slots.get(var3)).getItem();
+            if (isQuickShulkerOpenTarget(var4)) {
+               NonNullList var5 = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(var4, -1);
+               if (var5.stream().anyMatch(var1x -> var0.contains(((ItemStack)var1x).getItem()))) {
+                  return var3;
+               }
+            }
+         }
+
+         return -1;
+      } else {
          return -1;
       }
-
-      AbstractContainerMenu menu = player.inventoryMenu;
-      for (int i = 9; i < menu.slots.size(); i++) {
-         ItemStack stack = menu.slots.get(i).getItem();
-         if (!isQuickShulkerOpenTarget(stack)) {
-            continue;
-         }
-
-         NonNullList<ItemStack> stored = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(stack, -1);
-         if (stored.stream().anyMatch(s1 -> items.contains(s1.getItem()))) {
-            return i;
-         }
-      }
-
-      return -1;
    }
 
-   private static boolean isQuickShulkerOpenTarget(ItemStack stack) {
-      return !stack.isEmpty() && stack.getCount() == 1 && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().contains("shulker_box");
+   private static boolean isQuickShulkerOpenTarget(ItemStack var0) {
+      return !var0.isEmpty() && var0.getCount() == 1 && BuiltInRegistries.ITEM.getKey(var0.getItem()).toString().contains("shulker_box");
    }
 
-   /**
-    * 发一次开盒点击（服务端「潜影盒右键开启」插件据此打开容器）。
-    * 每次重发都要重新取当前槽里的盒子：上一次点击可能已经被服务端处理过（槽位内容会变）。
-    */
-   private static boolean sendOpenShulkerClick(LocalPlayer player, ItemStack stack, int slot) {
-      shulkerBoxSlot = slot;
-      snapshotQuickShulkerInventory(player.getInventory());
-      BlockUtils.openShulker(stack, slot);
+   private static boolean sendOpenShulkerClick(LocalPlayer var0, ItemStack var1, int var2) {
+      shulkerBoxSlot = var2;
+      snapshotQuickShulkerInventory(var0.getInventory());
+      BlockUtils.openShulker(var1, var2);
       automatedQuickShulkerOpened = true;
       isOpenHandler = true;
       shulkerCooldown = Configs.Core.QUICK_SHULKER_COOLDOWN.getIntegerValue();
-      quickShulkerNextAttemptNanos = System.nanoTime() + QUICK_SHULKER_OPEN_RETRY_INTERVAL_NANOS;
+      quickShulkerNextAttemptNanos = System.nanoTime() + 500000000L;
       return true;
    }
 
-   /**
-    * 开盒点击后迟迟等不到容器：在超时前按固定间隔重发。只在「容器还没挂上来」时重试，
-    * 否则点击会发到别的 containerId（服务端会直接丢弃，还可能误伤别的容器）。
-    */
    private static void retryQuickShulkerOpenIfNeeded() {
-      if (!isOpenHandler || quickShulkerOpenDeadlineNanos == 0L || lastNeedItemList.isEmpty()) {
-         return;
-      }
+      if (isOpenHandler && quickShulkerOpenDeadlineNanos != 0L && !lastNeedItemList.isEmpty()) {
+         if (quickShulkerOpenAttempts < 3 && System.nanoTime() >= quickShulkerNextAttemptNanos) {
+            LocalPlayer var0 = client.player;
+            if (var0 != null && client.gameMode != null) {
+               if (var0.containerMenu.equals(var0.inventoryMenu)) {
+                  if (!var0.containerMenu.getCarried().isEmpty()) {
+                     flushCarriedItem(var0);
+                  } else {
+                     int var1 = findShulkerSlotContaining(lastNeedItemList);
+                     if (var1 >= 0) {
+                        quickShulkerOpenAttempts++;
 
-      if (quickShulkerOpenAttempts >= QUICK_SHULKER_OPEN_MAX_ATTEMPTS || System.nanoTime() < quickShulkerNextAttemptNanos) {
-         return;
-      }
-
-      LocalPlayer player = client.player;
-      if (player == null || client.gameMode == null) {
-         return;
-      }
-
-      if (!player.containerMenu.equals(player.inventoryMenu) || !player.containerMenu.getCarried().isEmpty()) {
-         return;
-      }
-
-      int slot = findShulkerSlotContaining(lastNeedItemList);
-      if (slot < 0) {
-         return;
-      }
-
-      quickShulkerOpenAttempts++;
-      try {
-         sendOpenShulkerClick(player, player.inventoryMenu.slots.get(slot).getItem(), slot);
-      } catch (Exception ignored) {
+                        try {
+                           sendOpenShulkerClick(var0, ((Slot)var0.inventoryMenu.slots.get(var1)).getItem(), var1);
+                        } catch (Exception var3) {
+                        }
+                     }
+                  }
+               }
+            }
+         }
       }
    }
 
    private static void abandonExpiredQuickShulkerSearch() {
       if (quickShulkerSearchDeadlineNanos != 0L && !isOpenHandler && System.nanoTime() >= quickShulkerSearchDeadlineNanos) {
-         LocalPlayer player = client.player;
-         if (player != null) {
-            finishQuickShulkerTransfer(player);
+         LocalPlayer var0 = client.player;
+         if (var0 != null) {
+            finishQuickShulkerTransfer(var0);
          } else {
             lastNeedItemList = new HashSet<>();
             quickShulkerSearchDeadlineNanos = 0L;
@@ -429,18 +411,17 @@ public class InventoryUtils {
 
    private static void abandonFailedQuickShulkerOpen() {
       if (isOpenHandler && quickShulkerOpenDeadlineNanos != 0L && System.nanoTime() >= quickShulkerOpenDeadlineNanos) {
-         LocalPlayer player = client.player;
-         if (player != null) {
-            // 容器是在超过等待窗口之后才挂上来的（服务端慢/重试点击生效得晚）：
-            // 直接按正常取货流程搬运，不要再报「打开失败」并把界面丢掉。
-            if (!player.containerMenu.equals(player.inventoryMenu)) {
+         LocalPlayer var0 = client.player;
+         if (var0 != null) {
+            if (!var0.containerMenu.equals(var0.inventoryMenu)) {
                switchInv();
                return;
             }
 
             MessageUtils.setOverlayMessage(I18n.INVENTORY_SHULKER_OPEN_FAILED.getName());
-            quickShulkerOpenFailBackoffTicks = QUICK_SHULKER_OPEN_FAIL_BACKOFF_TICKS;
-            finishQuickShulkerTransfer(player);
+            flushCarriedItem(var0);
+            quickShulkerOpenFailBackoffTicks = 40;
+            finishQuickShulkerTransfer(var0);
          } else {
             lastNeedItemList = new HashSet<>();
             quickShulkerSearchDeadlineNanos = 0L;
@@ -454,9 +435,7 @@ public class InventoryUtils {
       }
    }
 
-
    public static void tick() {
-      // 开盒超时复位与背包满退避必须无条件跑（进食期间也要能自愈）
       abandonFailedQuickShulkerOpen();
       if (quickShulkerFullBackoffTicks > 0) {
          quickShulkerFullBackoffTicks--;

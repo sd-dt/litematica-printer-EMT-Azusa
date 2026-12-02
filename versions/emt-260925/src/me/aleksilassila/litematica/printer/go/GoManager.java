@@ -28,10 +28,10 @@ import org.jetbrains.annotations.Nullable;
 
 public final class GoManager {
    public static final GoManager INSTANCE = new GoManager();
-   private static final ExecutorService CALC_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
-      Thread t = new Thread(r, "litematica-printer-go-calc");
-      t.setDaemon(true);
-      return t;
+   private static final ExecutorService CALC_EXECUTOR = Executors.newSingleThreadExecutor(var0 -> {
+      Thread var1 = new Thread(var0, "litematica-printer-go-calc");
+      var1.setDaemon(true);
+      return var1;
    });
    private static final long STUCK_CHECK_INTERVAL_TICKS = 20L;
    private static final double STUCK_MIN_MOVE_SQ = 0.0625;
@@ -87,9 +87,9 @@ public final class GoManager {
 
    @Nullable
    public BlockPos getMultiGoalCurrentTarget() {
-      Long2ObjectOpenHashMap<BlockPos> cells = this.multiGoalCells;
-      List<BlockPos> p = this.path;
-      return cells != null && !p.isEmpty() ? (BlockPos)cells.get(p.get(p.size() - 1).asLong()) : null;
+      Long2ObjectOpenHashMap var1 = this.multiGoalCells;
+      List var2 = this.path;
+      return var1 != null && !var2.isEmpty() ? (BlockPos)var1.get(((BlockPos)var2.get(var2.size() - 1)).asLong()) : null;
    }
 
    private GoManager() {
@@ -114,113 +114,107 @@ public final class GoManager {
 
    @Nullable
    public BlockPos getWaypoint() {
-      List<BlockPos> p = this.path;
-      return this.waypointIndex < p.size() ? p.get(this.waypointIndex) : null;
+      List var1 = this.path;
+      return this.waypointIndex < var1.size() ? (BlockPos)var1.get(this.waypointIndex) : null;
    }
 
-   public void go(BlockPos target) {
+   public void go(BlockPos var1) {
       if (this.mc.player != null && this.mc.level != null) {
-         this.begin(
-            target,
-            null,
-            GoManager.DriveMode.MANUAL,
-            this.goalFor(target, true, true),
-            "§a[寻路] 目标: " + target.getX() + " " + target.getY() + " " + target.getZ()
-         );
+         this.begin(var1, null, GoManager.DriveMode.MANUAL, this.goalFor(var1, true, true), "§a[寻路] 目标: " + var1.getX() + " " + var1.getY() + " " + var1.getZ());
       }
    }
 
-   public void go(AbstractClientPlayer target) {
+   public void go(AbstractClientPlayer var1) {
       if (this.mc.player != null && this.mc.level != null) {
-         BlockPos tpos = target.blockPosition();
-         this.begin(tpos, target.getUUID(), GoManager.DriveMode.MANUAL, this.goalFor(tpos, true, true), "§a[寻路] 跟随玩家: " + target.getName().getString());
+         BlockPos var2 = var1.blockPosition();
+         this.begin(var2, var1.getUUID(), GoManager.DriveMode.MANUAL, this.goalFor(var2, true, true), "§a[寻路] 跟随玩家: " + var1.getName().getString());
       }
    }
 
-   public void autoDispatch(BlockPos target) {
+   public void autoDispatch(BlockPos var1) {
       if (this.mc.player != null && this.mc.level != null) {
          this.multiGoalCells = null;
-         this.begin(target, null, GoManager.DriveMode.AUTO, this.autoGoal(target), null);
+         this.begin(var1, null, GoManager.DriveMode.AUTO, this.autoGoal(var1), null);
       }
    }
 
-   private GoPathfinder.Goal goalFor(BlockPos target, boolean walkGoal, boolean manual) {
-      if (canGhastFly(this.mc.player, manual)) {
-         return GhastGoal.hoverGoal(target, this.ghastHoverRadius(), this.eyeOffset());
+   private GoPathfinder.Goal goalFor(BlockPos var1, boolean var2, boolean var3) {
+      if (canGhastFly(this.mc.player, var3)) {
+         return GhastGoal.hoverGoal(var1, this.ghastHoverRadius(), this.eyeOffset());
       } else {
-         return walkGoal ? GoPathfinder.blockGoal(target) : GoPathfinder.adjacentGoal(target);
+         return var2 ? GoPathfinder.blockGoal(var1) : GoPathfinder.adjacentGoal(var1);
       }
    }
 
    @Nullable
    public GhastGoal.EyeOffset eyeOffset() {
-      LocalPlayer p = this.mc.player;
-      if (p == null) {
+      LocalPlayer var1 = this.mc.player;
+      if (var1 == null) {
          return null;
       } else {
-         HappyGhast ghast = GhastRideState.riddenGhast(p);
-         if (ghast == null) {
+         HappyGhast var2 = GhastRideState.riddenGhast(var1);
+         if (var2 == null) {
             return null;
          } else {
-            Vec3 eye = p.getEyePosition();
-            return new GhastGoal.EyeOffset(eye.x - ghast.getX(), eye.y - ghast.getY(), eye.z - ghast.getZ());
+            Vec3 var3 = var1.getEyePosition();
+            return new GhastGoal.EyeOffset(var3.x - var2.getX(), var3.y - var2.getY(), var3.z - var2.getZ());
          }
       }
    }
 
-   private GoPathfinder.Goal autoGoal(BlockPos target) {
-      return this.goalFor(target, false, false);
+   private GoPathfinder.Goal autoGoal(BlockPos var1) {
+      return this.goalFor(var1, false, false);
    }
 
-   public void autoDispatchMulti(GoPathfinder.Goal goalSet, Long2ObjectOpenHashMap<BlockPos> cellToTarget) {
+   public void autoDispatchMulti(GoPathfinder.Goal var1, Long2ObjectOpenHashMap<BlockPos> var2) {
       if (this.mc.player != null && this.mc.level != null) {
-         this.multiGoalCells = cellToTarget;
-         this.computeMultiGoalBounds(cellToTarget);
-         this.begin(null, null, GoManager.DriveMode.AUTO, goalSet, null);
+         this.multiGoalCells = var2;
+         this.computeMultiGoalBounds(var2);
+         this.begin(null, null, GoManager.DriveMode.AUTO, var1, null);
       }
    }
 
-   private void computeMultiGoalBounds(Long2ObjectOpenHashMap<BlockPos> cells) {
-      if (cells != null && !cells.isEmpty()) {
-         LongOpenHashSet seen = new LongOpenHashSet(256);
-         ArrayList<BlockPos> cands = new ArrayList<>(256);
-         ObjectIterator nav = cells.values().iterator();
+   private void computeMultiGoalBounds(Long2ObjectOpenHashMap<BlockPos> var1) {
+      if (var1 != null && !var1.isEmpty()) {
+         LongOpenHashSet var2 = new LongOpenHashSet(256);
+         ArrayList var3 = new ArrayList(256);
+         ObjectIterator var4 = var1.values().iterator();
 
-         while (nav.hasNext()) {
-            BlockPos c = (BlockPos)nav.next();
-            if (seen.add(c.asLong())) {
-               cands.add(c);
+         while (var4.hasNext()) {
+            BlockPos var5 = (BlockPos)var4.next();
+            if (var2.add(var5.asLong())) {
+               var3.add(var5);
             }
          }
 
-         Entity navx = this.navEntity();
-         BlockPos from = navx != null ? navx.blockPosition() : (this.mc.player != null ? this.mc.player.blockPosition() : null);
-         if (from != null) {
-            cands.sort(Comparator.comparingDouble(cx -> cx.distSqr(from)));
+         Entity var18 = this.navEntity();
+         BlockPos var6 = var18 != null ? var18.blockPosition() : (this.mc.player != null ? this.mc.player.blockPosition() : null);
+         if (var6 != null) {
+            var3.sort(Comparator.comparingDouble((BlockPos var1x) -> var1x.distSqr(var6)));
          }
 
-         int n = Math.min(cands.size(), 32);
-         int minX = Integer.MAX_VALUE;
-         int minY = Integer.MAX_VALUE;
-         int minZ = Integer.MAX_VALUE;
-         int maxX = Integer.MIN_VALUE;
-         int maxY = Integer.MIN_VALUE;
-         int maxZ = Integer.MIN_VALUE;
-         long h = 1125899906842597L;
+         int var7 = Math.min(var3.size(), 32);
+         int var8 = Integer.MAX_VALUE;
+         int var9 = Integer.MAX_VALUE;
+         int var10 = Integer.MAX_VALUE;
+         int var11 = Integer.MIN_VALUE;
+         int var12 = Integer.MIN_VALUE;
+         int var13 = Integer.MIN_VALUE;
+         long var14 = 1125899906842597L;
 
-         for (int i = 0; i < n; i++) {
-            BlockPos c = cands.get(i);
-            minX = Math.min(minX, c.getX());
-            minY = Math.min(minY, c.getY());
-            minZ = Math.min(minZ, c.getZ());
-            maxX = Math.max(maxX, c.getX());
-            maxY = Math.max(maxY, c.getY());
-            maxZ = Math.max(maxZ, c.getZ());
-            h = h * 31L + c.asLong();
+         for (int var16 = 0; var16 < var7; var16++) {
+            BlockPos var17 = (BlockPos)var3.get(var16);
+            var8 = Math.min(var8, var17.getX());
+            var9 = Math.min(var9, var17.getY());
+            var10 = Math.min(var10, var17.getZ());
+            var11 = Math.max(var11, var17.getX());
+            var12 = Math.max(var12, var17.getY());
+            var13 = Math.max(var13, var17.getZ());
+            var14 = var14 * 31L + var17.asLong();
          }
 
-         this.multiGoalBounds = new int[]{minX, minY, minZ, maxX, maxY, maxZ};
-         this.multiGoalBoundsKey = h;
+         this.multiGoalBounds = new int[]{var8, var9, var10, var11, var12, var13};
+         this.multiGoalBoundsKey = var14;
       } else {
          this.multiGoalBounds = null;
          this.multiGoalBoundsKey = Long.MIN_VALUE;
@@ -240,8 +234,8 @@ public final class GoManager {
       return this.active && this.driveMode == GoManager.DriveMode.AUTO;
    }
 
-   public void stop(@Nullable String reason) {
-      boolean wasActive = this.active;
+   public void stop(@Nullable String var1) {
+      boolean var2 = this.active;
       this.active = false;
       this.calcSerial++;
       this.calculating = false;
@@ -253,50 +247,50 @@ public final class GoManager {
       this.multiGoalCells = null;
       this.multiGoalBounds = null;
       this.multiGoalBoundsKey = Long.MIN_VALUE;
-      if (wasActive && reason != null) {
-         this.msg("§e[寻路] " + reason);
+      if (var2 && var1 != null) {
+         this.msg("§e[寻路] " + var1);
       }
    }
 
    public void tick() {
       if (this.active) {
-         LocalPlayer player = this.mc.player;
-         ClientLevel level = this.mc.level;
-         if (player != null && level != null && !player.isDeadOrDying()) {
-            long now = ClientPlayerTickManager.getCurrentHandlerTime();
-            if (this.liveTargetId != null && now >= this.nextTargetCheckTick) {
-               this.nextTargetCheckTick = now + 20L;
-               AbstractClientPlayer target = this.findPlayer(this.liveTargetId);
-               if (target == null) {
+         LocalPlayer var1 = this.mc.player;
+         ClientLevel var2 = this.mc.level;
+         if (var1 != null && var2 != null && !var1.isDeadOrDying()) {
+            long var3 = ClientPlayerTickManager.getCurrentHandlerTime();
+            if (this.liveTargetId != null && var3 >= this.nextTargetCheckTick) {
+               this.nextTargetCheckTick = var3 + 20L;
+               AbstractClientPlayer var5 = this.findPlayer(this.liveTargetId);
+               if (var5 == null) {
                   this.stop("目标玩家已不在世界中");
                   return;
                }
 
-               BlockPos tpos = target.blockPosition();
-               BlockPos g = this.goal;
-               if (!tpos.equals(g)) {
-                  this.goal = tpos;
-                  this.activeGoal = this.goalFor(tpos, true, true);
-                  double dx = (double)tpos.getX() + 0.5 - player.getX();
-                  double dz = (double)tpos.getZ() + 0.5 - player.getZ();
-                  if (!this.calculating && dx * dx + dz * dz > 16.0) {
-                     this.requestPath(this.navEntity() != null ? this.navEntity().blockPosition() : player.blockPosition());
+               BlockPos var6 = var5.blockPosition();
+               BlockPos var7 = this.goal;
+               if (!var6.equals(var7)) {
+                  this.goal = var6;
+                  this.activeGoal = this.goalFor(var6, true, true);
+                  double var8 = (double)var6.getX() + 0.5 - var1.getX();
+                  double var10 = (double)var6.getZ() + 0.5 - var1.getZ();
+                  if (!this.calculating && var8 * var8 + var10 * var10 > 16.0) {
+                     this.requestPath(this.navEntity() != null ? this.navEntity().blockPosition() : var1.blockPosition());
                   }
                }
             }
 
-            Entity nav = this.navEntity();
-            if (nav != null) {
-               GoPathfinder.Goal ag = this.activeGoal;
-               boolean arrived = ag != null && ag.isInGoal(nav.getBlockX(), nav.getBlockY(), nav.getBlockZ());
-               if (!arrived && this.isGhastFlying() && this.pathReachedGoal && !this.path.isEmpty()) {
-                  arrived = GhastFlyer.isSettledAt(nav, this.path.get(this.path.size() - 1));
+            Entity var26 = this.navEntity();
+            if (var26 != null) {
+               GoPathfinder.Goal var27 = this.activeGoal;
+               boolean var28 = var27 != null && var27.isInGoal(var26.getBlockX(), var26.getBlockY(), var26.getBlockZ());
+               if (!var28 && this.isGhastFlying() && this.pathReachedGoal && !this.path.isEmpty()) {
+                  var28 = GhastFlyer.isSettledAt(var26, this.path.get(this.path.size() - 1));
                }
 
-               if (arrived) {
+               if (var28) {
                   if (this.driveMode == GoManager.DriveMode.AUTO) {
                      if (this.multiGoalCells != null) {
-                        this.reachedGoalCell = this.path.isEmpty() ? nav.blockPosition().immutable() : this.path.get(this.path.size() - 1);
+                        this.reachedGoalCell = this.path.isEmpty() ? var26.blockPosition().immutable() : this.path.get(this.path.size() - 1);
                      }
 
                      this.stopInternal();
@@ -304,41 +298,41 @@ public final class GoManager {
                      this.stop("已到达目标附近");
                   }
                } else {
-                  this.advanceWaypoints(nav);
-                  this.tickWaypointTimeout(nav, now);
+                  this.advanceWaypoints(var26);
+                  this.tickWaypointTimeout(var26, var3);
                   if (this.nextDeviationCheckTick < 0L) {
-                     this.nextDeviationCheckTick = now + 1L;
-                  } else if (now >= this.nextDeviationCheckTick && !this.calculating) {
-                     this.nextDeviationCheckTick = now + 1L;
+                     this.nextDeviationCheckTick = var3 + 1L;
+                  } else if (var3 >= this.nextDeviationCheckTick && !this.calculating) {
+                     this.nextDeviationCheckTick = var3 + 1L;
                      if (!this.isGhastFlying() && Configs.Go.GO_DEVIATION_STOP.getBooleanValue()) {
-                        int maxDist = Configs.Go.GO_DEVIATION_DISTANCE.getIntegerValue();
-                        double maxDistSq = sq((double)maxDist);
-                        boolean grounded = player.onGround() || player.isInWater();
-                        boolean externalAir = !grounded && !GoExecutor.isSelfJumpAirborne();
-                        if (grounded || externalAir) {
-                           double minSq = Double.MAX_VALUE;
-                           List<BlockPos> p = this.path;
+                        int var29 = Configs.Go.GO_DEVIATION_DISTANCE.getIntegerValue();
+                        double var9 = sq((double)var29);
+                        boolean var11 = var1.onGround() || var1.isInWater();
+                        boolean var12 = !var11 && !GoExecutor.isSelfJumpAirborne();
+                        if (var11 || var12) {
+                           double var13 = Double.MAX_VALUE;
+                           List var15 = this.path;
 
-                           for (int i = Math.max(this.waypointIndex - 1, 0); i < p.size(); i++) {
-                              BlockPos wp = p.get(i);
-                              double dx = (double)wp.getX() + 0.5 - player.getX();
-                              double dz = (double)wp.getZ() + 0.5 - player.getZ();
-                              double dsq = dx * dx + dz * dz;
-                              if (!externalAir) {
-                                 double dy = (double)wp.getY() + 0.5 - player.getY();
-                                 dsq += dy * dy;
+                           for (int var16 = Math.max(this.waypointIndex - 1, 0); var16 < var15.size(); var16++) {
+                              BlockPos var17 = (BlockPos)var15.get(var16);
+                              double var18 = (double)var17.getX() + 0.5 - var1.getX();
+                              double var20 = (double)var17.getZ() + 0.5 - var1.getZ();
+                              double var22 = var18 * var18 + var20 * var20;
+                              if (!var12) {
+                                 double var24 = (double)var17.getY() + 0.5 - var1.getY();
+                                 var22 += var24 * var24;
                               }
 
-                              if (dsq < minSq) {
-                                 minSq = dsq;
-                                 if (dsq <= maxDistSq) {
+                              if (var22 < var13) {
+                                 var13 = var22;
+                                 if (var22 <= var9) {
                                     break;
                                  }
                               }
                            }
 
-                           if (minSq > maxDistSq) {
-                              this.stop("已远离路径超过 " + maxDist + " 格，已停止寻路");
+                           if (var13 > var9) {
+                              this.stop("已远离路径超过 " + var29 + " 格，已停止寻路");
                               return;
                            }
                         }
@@ -352,46 +346,46 @@ public final class GoManager {
                            return;
                         }
 
-                        this.requestPath(nav.blockPosition());
+                        this.requestPath(var26.blockPosition());
                      }
                   } else {
-                     boolean detectionPaused = pausedByContainerUi(player);
-                     if (detectionPaused) {
-                        this.stuckRefX = nav.getX();
-                        this.stuckRefY = nav.getY();
-                        this.stuckRefZ = nav.getZ();
-                        this.nextStuckCheckTick = now + 20L;
+                     boolean var30 = pausedByContainerUi(var1);
+                     if (var30) {
+                        this.stuckRefX = var26.getX();
+                        this.stuckRefY = var26.getY();
+                        this.stuckRefZ = var26.getZ();
+                        this.nextStuckCheckTick = var3 + 20L;
                      } else if (this.nextStuckCheckTick < 0L) {
-                        this.stuckRefX = nav.getX();
-                        this.stuckRefY = nav.getY();
-                        this.stuckRefZ = nav.getZ();
-                        this.nextStuckCheckTick = now + 20L;
-                     } else if (now >= this.nextStuckCheckTick) {
-                        double movedSq = sq(nav.getX() - this.stuckRefX) + sq(nav.getZ() - this.stuckRefZ);
+                        this.stuckRefX = var26.getX();
+                        this.stuckRefY = var26.getY();
+                        this.stuckRefZ = var26.getZ();
+                        this.nextStuckCheckTick = var3 + 20L;
+                     } else if (var3 >= this.nextStuckCheckTick) {
+                        double var31 = sq(var26.getX() - this.stuckRefX) + sq(var26.getZ() - this.stuckRefZ);
                         if (this.isGhastFlying()) {
-                           movedSq += sq(nav.getY() - this.stuckRefY);
+                           var31 += sq(var26.getY() - this.stuckRefY);
                         }
 
-                        if (movedSq > 4.0) {
+                        if (var31 > 4.0) {
                            this.stuckRepaths = 0;
                         }
 
-                        if (movedSq < 0.0625 && (this.isGhastFlying() || player.onGround()) && !this.calculating && !GhastFlyer.isEscaping()) {
+                        if (var31 < 0.0625 && (this.isGhastFlying() || var1.onGround()) && !this.calculating && !GhastFlyer.isEscaping()) {
                            this.stuckRepaths++;
                            if (this.stuckRepaths >= 4) {
                               this.stop(this.driveMode == GoManager.DriveMode.AUTO ? null : "反复卡住，已停止寻路");
                               return;
                            }
 
-                           if (!this.isGhastFlying() || !GhastFlyer.tryEscape(player)) {
-                              this.requestPath(nav.blockPosition());
+                           if (!this.isGhastFlying() || !GhastFlyer.tryEscape(var1)) {
+                              this.requestPath(var26.blockPosition());
                            }
                         }
 
-                        this.stuckRefX = nav.getX();
-                        this.stuckRefY = nav.getY();
-                        this.stuckRefZ = nav.getZ();
-                        this.nextStuckCheckTick = now + 20L;
+                        this.stuckRefX = var26.getX();
+                        this.stuckRefY = var26.getY();
+                        this.stuckRefZ = var26.getZ();
+                        this.nextStuckCheckTick = var3 + 20L;
                      }
                   }
                }
@@ -410,80 +404,80 @@ public final class GoManager {
       }
    }
 
-   private void advanceWaypoints(Entity nav) {
-      List<BlockPos> p = this.path;
-      boolean flying = this.isGhastFlying();
+   private void advanceWaypoints(Entity var1) {
+      List var2 = this.path;
+      boolean var3 = this.isGhastFlying();
 
-      while (this.waypointIndex < p.size()) {
-         BlockPos wp = p.get(this.waypointIndex);
-         if (flying) {
-            if (this.waypointIndex >= p.size() - 1) {
+      while (this.waypointIndex < var2.size()) {
+         BlockPos var4 = (BlockPos)var2.get(this.waypointIndex);
+         if (var3) {
+            if (this.waypointIndex >= var2.size() - 1) {
                break;
             }
 
-            double dx = (double)wp.getX() + 0.5 - nav.getX();
-            double dy = (double)wp.getY() + 0.5 - nav.getY();
-            double dz = (double)wp.getZ() + 0.5 - nav.getZ();
-            if (dx * dx + dy * dy + dz * dz > 6.25
-               && !this.ghastPassedWaypoint(nav, wp, this.waypointIndex + 1 < p.size() ? p.get(this.waypointIndex + 1) : null)) {
-               break;
-            }
-
-            this.waypointIndex++;
-         } else {
-            double distSq = sq((double)wp.getX() + 0.5 - nav.getX()) + sq((double)wp.getZ() + 0.5 - nav.getZ());
-            if (distSq > 0.2025 && !this.passedWaypoint(nav, wp, this.waypointIndex + 1 < p.size() ? p.get(this.waypointIndex + 1) : null)
-               || nav.getY() < (double)wp.getY() - 0.2
-               || nav.getY() > (double)wp.getY() + 1.2) {
+            double var11 = (double)var4.getX() + 0.5 - var1.getX();
+            double var7 = (double)var4.getY() + 0.5 - var1.getY();
+            double var9 = (double)var4.getZ() + 0.5 - var1.getZ();
+            if (var11 * var11 + var7 * var7 + var9 * var9 > 6.25
+               && !this.ghastPassedWaypoint(var1, var4, this.waypointIndex + 1 < var2.size() ? (BlockPos)var2.get(this.waypointIndex + 1) : null)) {
                break;
             }
 
             this.waypointIndex++;
+         } else {
+            double var5 = sq((double)var4.getX() + 0.5 - var1.getX()) + sq((double)var4.getZ() + 0.5 - var1.getZ());
+            if (var5 > 0.2025 && !this.passedWaypoint(var1, var4, this.waypointIndex + 1 < var2.size() ? (BlockPos)var2.get(this.waypointIndex + 1) : null)
+               || var1.getY() < (double)var4.getY() - 0.2
+               || var1.getY() > (double)var4.getY() + 1.2) {
+               break;
+            }
+
+            this.waypointIndex++;
          }
       }
    }
 
-   private boolean ghastPassedWaypoint(Entity nav, BlockPos wp, @Nullable BlockPos next) {
-      if (next == null) {
+   private boolean ghastPassedWaypoint(Entity var1, BlockPos var2, @Nullable BlockPos var3) {
+      if (var3 == null) {
          return false;
       } else {
-         double dirX = (double)(next.getX() - wp.getX());
-         double dirY = (double)(next.getY() - wp.getY());
-         double dirZ = (double)(next.getZ() - wp.getZ());
-         double dirLen = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-         if (dirLen < 0.001) {
+         double var4 = (double)(var3.getX() - var2.getX());
+         double var6 = (double)(var3.getY() - var2.getY());
+         double var8 = (double)(var3.getZ() - var2.getZ());
+         double var10 = Math.sqrt(var4 * var4 + var6 * var6 + var8 * var8);
+         if (var10 < 0.001) {
             return false;
          } else {
-            double relX = nav.getX() - ((double)wp.getX() + 0.5);
-            double relY = nav.getY() - (double)wp.getY();
-            double relZ = nav.getZ() - ((double)wp.getZ() + 0.5);
-            if (relX * dirX + relY * dirY + relZ * dirZ <= 0.0) {
+            double var12 = var1.getX() - ((double)var2.getX() + 0.5);
+            double var14 = var1.getY() - (double)var2.getY();
+            double var16 = var1.getZ() - ((double)var2.getZ() + 0.5);
+            if (var12 * var4 + var14 * var6 + var16 * var8 <= 0.0) {
                return false;
             } else {
-               double crossX = relY * dirZ - relZ * dirY;
-               double crossY = relZ * dirX - relX * dirZ;
-               double crossZ = relX * dirY - relY * dirX;
-               double perp = Math.sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ) / dirLen;
-               return perp <= 3.0;
+               double var18 = var14 * var8 - var16 * var6;
+               double var20 = var16 * var4 - var12 * var8;
+               double var22 = var12 * var6 - var14 * var4;
+               double var24 = Math.sqrt(var18 * var18 + var20 * var20 + var22 * var22) / var10;
+               return var24 <= 3.0;
             }
          }
       }
    }
 
-   private boolean passedWaypoint(Entity nav, BlockPos wp, @Nullable BlockPos next) {
-      if (next != null && next.getY() == wp.getY()) {
-         int dirX = Integer.compare(next.getX(), wp.getX());
-         int dirZ = Integer.compare(next.getZ(), wp.getZ());
-         if (dirX == 0 && dirZ == 0) {
+   private boolean passedWaypoint(Entity var1, BlockPos var2, @Nullable BlockPos var3) {
+      if (var3 != null && var3.getY() == var2.getY()) {
+         int var4 = Integer.compare(var3.getX(), var2.getX());
+         int var5 = Integer.compare(var3.getZ(), var2.getZ());
+         if (var4 == 0 && var5 == 0) {
             return false;
          } else {
-            double relX = nav.getX() - ((double)wp.getX() + 0.5);
-            double relZ = nav.getZ() - ((double)wp.getZ() + 0.5);
-            if (relX * (double)dirX + relZ * (double)dirZ <= 0.0) {
+            double var6 = var1.getX() - ((double)var2.getX() + 0.5);
+            double var8 = var1.getZ() - ((double)var2.getZ() + 0.5);
+            if (var6 * (double)var4 + var8 * (double)var5 <= 0.0) {
                return false;
             } else {
-               double dirLen = Math.sqrt((double)dirX * (double)dirX + (double)dirZ * (double)dirZ);
-               return Math.abs(relX * (double)dirZ - relZ * (double)dirX) / dirLen <= 0.9;
+               double var10 = Math.sqrt((double)var4 * (double)var4 + (double)var5 * (double)var5);
+               return Math.abs(var6 * (double)var5 - var8 * (double)var4) / var10 <= 0.9;
             }
          }
       } else {
@@ -491,49 +485,47 @@ public final class GoManager {
       }
    }
 
-   private void tickWaypointTimeout(Entity nav, long now) {
-      boolean flying = this.isGhastFlying();
-      List<BlockPos> p = this.path;
-      if (!p.isEmpty() && this.waypointIndex < p.size() && !this.calculating && (!flying || !GhastFlyer.isEscaping())) {
-         BlockPos wp = p.get(this.waypointIndex);
-         long key = wp.asLong() * 31L + (long)this.waypointIndex;
-         double mult = flying ? Configs.Go.GO_GHAST_WAYPOINT_TIMEOUT.getDoubleValue() : Configs.Go.GO_WAYPOINT_TIMEOUT.getDoubleValue();
-         LocalPlayer player = this.mc.player;
-         if (key == this.waypointKey && !(mult <= 0.0) && (player == null || !pausedByContainerUi(player))) {
-            double dx = (double)wp.getX() + 0.5 - this.waypointAnchorX;
-            double dy = (double)wp.getY() + 0.5 - this.waypointAnchorY;
-            double dz = (double)wp.getZ() + 0.5 - this.waypointAnchorZ;
-            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            long limitTicks = (long)Math.ceil(Math.max(dist, 1.0) * mult);
-            if (now - this.waypointStartTick > limitTicks) {
+   private void tickWaypointTimeout(Entity var1, long var2) {
+      boolean var4 = this.isGhastFlying();
+      List var5 = this.path;
+      if (!var5.isEmpty() && this.waypointIndex < var5.size() && !this.calculating && (!var4 || !GhastFlyer.isEscaping())) {
+         BlockPos var6 = (BlockPos)var5.get(this.waypointIndex);
+         long var7 = var6.asLong() * 31L + (long)this.waypointIndex;
+         double var9 = var4 ? Configs.Go.GO_GHAST_WAYPOINT_TIMEOUT.getDoubleValue() : Configs.Go.GO_WAYPOINT_TIMEOUT.getDoubleValue();
+         LocalPlayer var11 = this.mc.player;
+         if (var7 == this.waypointKey && !(var9 <= 0.0) && (var11 == null || !pausedByContainerUi(var11))) {
+            double var12 = (double)var6.getX() + 0.5 - this.waypointAnchorX;
+            double var14 = (double)var6.getY() + 0.5 - this.waypointAnchorY;
+            double var16 = (double)var6.getZ() + 0.5 - this.waypointAnchorZ;
+            double var18 = Math.sqrt(var12 * var12 + var14 * var14 + var16 * var16);
+            long var20 = (long)Math.ceil(Math.max(var18, 1.0) * var9);
+            if (var2 - this.waypointStartTick > var20) {
                this.abandonRoute();
             }
          } else {
-            this.waypointKey = key;
-            this.waypointStartTick = now;
-            this.waypointAnchorX = nav.getX();
-            this.waypointAnchorY = nav.getY();
-            this.waypointAnchorZ = nav.getZ();
+            this.waypointKey = var7;
+            this.waypointStartTick = var2;
+            this.waypointAnchorX = var1.getX();
+            this.waypointAnchorY = var1.getY();
+            this.waypointAnchorZ = var1.getZ();
          }
       } else {
          this.waypointKey = Long.MIN_VALUE;
       }
    }
 
-   private static boolean pausedByContainerUi(LocalPlayer player) {
-      return GoExecutor.isContainerUiOpen(player) || InventoryUtils.isOpenHandler;
+   private static boolean pausedByContainerUi(LocalPlayer var0) {
+      return GoExecutor.isContainerUiOpen(var0) || InventoryUtils.isOpenHandler;
    }
 
-   private void begin(
-      @Nullable BlockPos target, @Nullable UUID liveId, GoManager.DriveMode mode, GoPathfinder.Goal goalEvaluator, @Nullable String startMessage
-   ) {
+   private void begin(@Nullable BlockPos var1, @Nullable UUID var2, GoManager.DriveMode var3, GoPathfinder.Goal var4, @Nullable String var5) {
       this.active = true;
       this.calcSerial++;
       this.calculating = false;
-      this.driveMode = mode;
-      this.activeGoal = goalEvaluator;
-      this.goal = target;
-      this.liveTargetId = liveId;
+      this.driveMode = var3;
+      this.activeGoal = var4;
+      this.goal = var1;
+      this.liveTargetId = var2;
       this.path = List.of();
       this.reachedGoalCell = null;
       this.waypointIndex = 0;
@@ -546,8 +538,8 @@ public final class GoManager {
       this.nextTargetCheckTick = -1L;
       this.nextDeviationCheckTick = -1L;
       GoExecutor.resetViewRestore();
-      if (startMessage != null) {
-         this.msg(startMessage);
+      if (var5 != null) {
+         this.msg(var5);
       }
 
       if (this.mc.player != null) {
@@ -576,64 +568,60 @@ public final class GoManager {
          this.path = List.of();
          this.waypointIndex = 0;
          this.pathReachedGoal = false;
-         Entity nav = this.navEntity();
-         if (nav != null) {
-            this.requestPath(nav.blockPosition());
+         Entity var1 = this.navEntity();
+         if (var1 != null) {
+            this.requestPath(var1.blockPosition());
          }
       }
    }
 
-   private void requestPath(BlockPos from) {
+   private void requestPath(BlockPos var1) {
       if (!this.calculating && this.mc.level != null) {
          this.calculating = true;
-         long serial = ++this.calcSerial;
-         ClientLevel level = this.mc.level;
-         GoPathfinder.Goal goalEvaluator = this.activeGoal;
-         if (goalEvaluator == null) {
+         long var2 = ++this.calcSerial;
+         ClientLevel var4 = this.mc.level;
+         GoPathfinder.Goal var5 = this.activeGoal;
+         if (var5 == null) {
             this.calculating = false;
          } else {
-            long budgetMs = (long)Configs.Go.GO_TIME_LIMIT.getIntegerValue();
-            int maxFall = Configs.Go.GO_MAX_FALL.getIntegerValue();
-            int costLimitFactor = Configs.Go.GO_COST_LIMIT_FACTOR.getIntegerValue();
-            GhastPathfinder.BoxSpec boxSpec = null;
-            LongOpenHashSet obstacles = null;
+            long var6 = (long)Configs.Go.GO_TIME_LIMIT.getIntegerValue();
+            int var8 = Configs.Go.GO_MAX_FALL.getIntegerValue();
+            int var9 = Configs.Go.GO_COST_LIMIT_FACTOR.getIntegerValue();
+            GhastPathfinder.BoxSpec var10 = null;
+            LongOpenHashSet var11 = null;
             if (this.isGhastFlying()) {
-               boxSpec = this.currentBoxSpec();
-               if (boxSpec != null) {
-                  obstacles = this.ghastObstacles(from);
+               var10 = this.currentBoxSpec();
+               if (var10 != null) {
+                  var11 = this.ghastObstacles(var1);
                }
             }
 
-            GhastPathfinder.BoxSpec flyBox = boxSpec;
-            LongOpenHashSet flyObstacles = obstacles;
-            CALC_EXECUTOR.execute(
-               () -> {
-                  GoPathfinder.Result calcResult = null;
+            GhastPathfinder.BoxSpec var12 = var10;
+            LongOpenHashSet var13 = var11;
+            CALC_EXECUTOR.execute(() -> {
+               GoPathfinder.Result var12x = null;
 
-                  try {
-                     if (flyBox != null) {
-                        calcResult = GhastPathfinder.findPath(
-                           level, from, goalEvaluator, flyBox, flyObstacles, budgetMs, costLimitFactor, () -> serial != this.calcSerial
-                        );
-                     } else {
-                        calcResult = GoPathfinder.findPath(level, from, goalEvaluator, budgetMs, maxFall, costLimitFactor, () -> serial != this.calcSerial);
-                     }
-                  } catch (Throwable var14) {
+               try {
+                  if (var12 != null) {
+                     var12x = GhastPathfinder.findPath(var4, var1, var5, var12, var13, var6, var9, () -> var2 != this.calcSerial);
+                  } else {
+                     var12x = GoPathfinder.findPath(var4, var1, var5, var6, var8, var9, () -> var2 != this.calcSerial);
                   }
-
-                  GoPathfinder.Result result = calcResult;
-                  Minecraft.getInstance().execute(() -> this.onPathResult(serial, result));
+               } catch (Throwable var14) {
                }
-            );
+
+               GoPathfinder.Result var13x = var12x;
+               Minecraft.getInstance().execute(() -> this.onPathResult(var2, var13x));
+            });
          }
       }
    }
 
-   static boolean canGhastFly(@Nullable LocalPlayer player, boolean manual) {
-      return player != null
+   static boolean canGhastFly(@Nullable LocalPlayer var0, boolean var1) {
+      return var0 != null
          && Configs.Go.GHAST_PATHFIND.getBooleanValue()
-         && (manual || Configs.Go.PRINT_SCAN_AUTOWALK.getBooleanValue())
-         && GhastRideState.canFly(player);
+         && (var1 || Configs.Go.PRINT_SCAN_AUTOWALK.getBooleanValue())
+         && GhastRideState.canFly(var0);
    }
 
    boolean isGhastFlying() {
@@ -642,105 +630,105 @@ public final class GoManager {
 
    @Nullable
    private Entity navEntity() {
-      LocalPlayer p = this.mc.player;
-      if (p == null) {
+      LocalPlayer var1 = this.mc.player;
+      if (var1 == null) {
          return null;
       } else {
          if (this.isGhastFlying()) {
-            HappyGhast ghast = GhastRideState.riddenGhast(p);
-            if (ghast != null) {
-               return ghast;
+            HappyGhast var2 = GhastRideState.riddenGhast(var1);
+            if (var2 != null) {
+               return var2;
             }
          }
 
-         return p;
+         return var1;
       }
    }
 
    @Nullable
    public Vec3 navPosition() {
-      Entity nav = this.navEntity();
-      return nav == null ? null : nav.position();
+      Entity var1 = this.navEntity();
+      return var1 == null ? null : var1.position();
    }
 
    @Nullable
    GhastPathfinder.BoxSpec currentBoxSpec() {
-      LocalPlayer p = this.mc.player;
-      if (p == null) {
+      LocalPlayer var1 = this.mc.player;
+      if (var1 == null) {
          return null;
       } else {
-         HappyGhast ghast = GhastRideState.riddenGhast(p);
-         return ghast == null ? null : GhastPathfinder.BoxSpec.of(ghast, p);
+         HappyGhast var2 = GhastRideState.riddenGhast(var1);
+         return var2 == null ? null : GhastPathfinder.BoxSpec.of(var2, var1);
       }
    }
 
-   private LongOpenHashSet ghastObstacles(BlockPos from) {
-      BlockPos g = this.goal;
-      int[] bounds = this.multiGoalBounds;
-      long fromKey = BlockPos.asLong(from.getX() >> 4, from.getY() >> 4, from.getZ() >> 4);
-      long toKey;
-      if (g != null) {
-         toKey = BlockPos.asLong(g.getX() >> 4, g.getY() >> 4, g.getZ() >> 4);
-      } else if (bounds != null) {
-         toKey = this.multiGoalBoundsKey;
+   private LongOpenHashSet ghastObstacles(BlockPos var1) {
+      BlockPos var2 = this.goal;
+      int[] var3 = this.multiGoalBounds;
+      long var4 = BlockPos.asLong(var1.getX() >> 4, var1.getY() >> 4, var1.getZ() >> 4);
+      long var6;
+      if (var2 != null) {
+         var6 = BlockPos.asLong(var2.getX() >> 4, var2.getY() >> 4, var2.getZ() >> 4);
+      } else if (var3 != null) {
+         var6 = this.multiGoalBoundsKey;
       } else {
-         toKey = Long.MIN_VALUE;
+         var6 = Long.MIN_VALUE;
       }
 
-      long now = ClientPlayerTickManager.getCurrentHandlerTime();
-      long rev = SchematicStateCache.INSTANCE.getRevision();
-      boolean sameTarget = this.ghastObstacleCache != null && fromKey == this.ghastObstacleFrom && toKey == this.ghastObstacleTo;
-      if (!sameTarget || rev != this.ghastObstacleRevision && now - this.ghastObstacleBuiltTick >= 100L) {
-         int minX = from.getX();
-         int maxX = from.getX();
-         int minY = from.getY();
-         int maxY = from.getY();
-         int minZ = from.getZ();
-         int maxZ = from.getZ();
-         if (g != null) {
-            minX = Math.min(minX, g.getX());
-            maxX = Math.max(maxX, g.getX());
-            minY = Math.min(minY, g.getY());
-            maxY = Math.max(maxY, g.getY());
-            minZ = Math.min(minZ, g.getZ());
-            maxZ = Math.max(maxZ, g.getZ());
-         } else if (bounds != null) {
-            minX = Math.min(minX, bounds[0]);
-            minY = Math.min(minY, bounds[1]);
-            minZ = Math.min(minZ, bounds[2]);
-            maxX = Math.max(maxX, bounds[3]);
-            maxY = Math.max(maxY, bounds[4]);
-            maxZ = Math.max(maxZ, bounds[5]);
+      long var8 = ClientPlayerTickManager.getCurrentHandlerTime();
+      long var10 = SchematicStateCache.INSTANCE.getRevision();
+      boolean var12 = this.ghastObstacleCache != null && var4 == this.ghastObstacleFrom && var6 == this.ghastObstacleTo;
+      if (!var12 || var10 != this.ghastObstacleRevision && var8 - this.ghastObstacleBuiltTick >= 100L) {
+         int var13 = var1.getX();
+         int var14 = var1.getX();
+         int var15 = var1.getY();
+         int var16 = var1.getY();
+         int var17 = var1.getZ();
+         int var18 = var1.getZ();
+         if (var2 != null) {
+            var13 = Math.min(var13, var2.getX());
+            var14 = Math.max(var14, var2.getX());
+            var15 = Math.min(var15, var2.getY());
+            var16 = Math.max(var16, var2.getY());
+            var17 = Math.min(var17, var2.getZ());
+            var18 = Math.max(var18, var2.getZ());
+         } else if (var3 != null) {
+            var13 = Math.min(var13, var3[0]);
+            var15 = Math.min(var15, var3[1]);
+            var17 = Math.min(var17, var3[2]);
+            var14 = Math.max(var14, var3[3]);
+            var16 = Math.max(var16, var3[4]);
+            var18 = Math.max(var18, var3[5]);
          } else {
-            minX -= 16;
-            maxX += 16;
-            minY -= 16;
-            maxY += 16;
-            minZ -= 16;
-            maxZ += 16;
+            var13 -= 16;
+            var14 += 16;
+            var15 -= 16;
+            var16 += 16;
+            var17 -= 16;
+            var18 += 16;
          }
 
-         int minChunkX = minX - 4 >> 4;
-         int maxChunkX = maxX + 4 >> 4;
-         int minChunkY = minY - 4 >> 4;
-         int maxChunkY = maxY + 4 >> 4;
-         int minChunkZ = minZ - 4 >> 4;
-         int maxChunkZ = maxZ + 4 >> 4;
-         LongOpenHashSet out = new LongOpenHashSet();
-         MutableBlockPos m = new MutableBlockPos();
-         MutableBlockPos secMin = new MutableBlockPos();
+         int var19 = var13 - 4 >> 4;
+         int var20 = var14 + 4 >> 4;
+         int var21 = var15 - 4 >> 4;
+         int var22 = var16 + 4 >> 4;
+         int var23 = var17 - 4 >> 4;
+         int var24 = var18 + 4 >> 4;
+         LongOpenHashSet var25 = new LongOpenHashSet();
+         MutableBlockPos var26 = new MutableBlockPos();
+         MutableBlockPos var27 = new MutableBlockPos();
 
-         for (int sx = minChunkX; sx <= maxChunkX; sx++) {
-            for (int sz = minChunkZ; sz <= maxChunkZ; sz++) {
-               for (int sy = minChunkY; sy <= maxChunkY; sy++) {
-                  secMin.set(sx << 4, sy << 4, sz << 4);
-                  if (SchematicStateCache.INSTANCE.intersectsSchematic(secMin, secMin.offset(15, 15, 15))) {
-                     for (int x = sx << 4; x < (sx << 4) + 16; x++) {
-                        for (int y = sy << 4; y < (sy << 4) + 16; y++) {
-                           for (int z = sz << 4; z < (sz << 4) + 16; z++) {
-                              BlockState state = SchematicStateCache.INSTANCE.getSchematicState(m.set(x, y, z));
-                              if (state != null && !state.isAir()) {
-                                 out.add(BlockPos.asLong(x, y, z));
+         for (int var28 = var19; var28 <= var20; var28++) {
+            for (int var29 = var23; var29 <= var24; var29++) {
+               for (int var30 = var21; var30 <= var22; var30++) {
+                  var27.set(var28 << 4, var30 << 4, var29 << 4);
+                  if (SchematicStateCache.INSTANCE.intersectsSchematic(var27, var27.offset(15, 15, 15))) {
+                     for (int var31 = var28 << 4; var31 < (var28 << 4) + 16; var31++) {
+                        for (int var32 = var30 << 4; var32 < (var30 << 4) + 16; var32++) {
+                           for (int var33 = var29 << 4; var33 < (var29 << 4) + 16; var33++) {
+                              BlockState var34 = SchematicStateCache.INSTANCE.getSchematicState(var26.set(var31, var32, var33));
+                              if (var34 != null && !var34.isAir()) {
+                                 var25.add(BlockPos.asLong(var31, var32, var33));
                               }
                            }
                         }
@@ -750,55 +738,55 @@ public final class GoManager {
             }
          }
 
-         this.ghastObstacleCache = out;
-         this.ghastObstacleRevision = rev;
-         this.ghastObstacleFrom = fromKey;
-         this.ghastObstacleTo = toKey;
-         this.ghastObstacleBuiltTick = now;
-         return out;
+         this.ghastObstacleCache = var25;
+         this.ghastObstacleRevision = var10;
+         this.ghastObstacleFrom = var4;
+         this.ghastObstacleTo = var6;
+         this.ghastObstacleBuiltTick = var8;
+         return var25;
       } else {
          return this.ghastObstacleCache;
       }
    }
 
    public int ghastHoverRadius() {
-      GhastPathfinder.BoxSpec spec = this.currentBoxSpec();
-      return spec != null ? GhastGoal.radius(spec.halfWidth()) : 3;
+      GhastPathfinder.BoxSpec var1 = this.currentBoxSpec();
+      return var1 != null ? GhastGoal.radius(var1.halfWidth()) : 3;
    }
 
-   private void onPathResult(long serial, @Nullable GoPathfinder.Result result) {
-      this.calculating = false;
-      if (this.active && serial == this.calcSerial) {
-         if (result == null) {
+   private void onPathResult(long var1, @Nullable GoPathfinder.Result var3) {
+      if (this.active && var1 == this.calcSerial) {
+         this.calculating = false;
+         if (var3 == null) {
             this.stop(this.driveMode == GoManager.DriveMode.AUTO ? null : "未找到可行路径");
-         } else if (result.reachedGoal) {
+         } else if (var3.reachedGoal) {
             this.bestDistToGoal = 0.0F;
             this.stuckRepaths = 0;
-            this.path = result.positions;
+            this.path = var3.positions;
             this.waypointIndex = 0;
             this.waypointKey = Long.MIN_VALUE;
             this.pathReachedGoal = true;
-         } else if (result.distanceToGoal >= this.bestDistToGoal - 0.5F) {
-            this.stop(this.driveMode == GoManager.DriveMode.AUTO ? null : String.format("已走到离目标最近的位置（约 %.1f 格）", result.distanceToGoal));
+         } else if (var3.distanceToGoal >= this.bestDistToGoal - 0.5F) {
+            this.stop(this.driveMode == GoManager.DriveMode.AUTO ? null : String.format("已走到离目标最近的位置（约 %.1f 格）", var3.distanceToGoal));
          } else {
-            this.bestDistToGoal = result.distanceToGoal;
+            this.bestDistToGoal = var3.distanceToGoal;
             this.repaths++;
-            this.path = result.positions;
+            this.path = var3.positions;
             this.waypointIndex = 0;
             this.waypointKey = Long.MIN_VALUE;
-            this.pathReachedGoal = result.distanceToGoal < 6.0F;
+            this.pathReachedGoal = var3.distanceToGoal < 6.0F;
          }
       }
    }
 
    @Nullable
-   private AbstractClientPlayer findPlayer(UUID id) {
+   private AbstractClientPlayer findPlayer(UUID var1) {
       if (this.mc.level == null) {
          return null;
       } else {
-         for (AbstractClientPlayer p : this.mc.level.players()) {
-            if (p.getUUID().equals(id)) {
-               return p;
+         for (AbstractClientPlayer var3 : this.mc.level.players()) {
+            if (var3.getUUID().equals(var1)) {
+               return var3;
             }
          }
 
@@ -807,43 +795,43 @@ public final class GoManager {
    }
 
    @Nullable
-   public AbstractClientPlayer findPlayerByName(String name) {
+   public AbstractClientPlayer findPlayerByName(String var1) {
       if (this.mc.level == null) {
          return null;
       } else {
-         UUID selfId = this.mc.player != null ? this.mc.player.getUUID() : null;
-         AbstractClientPlayer prefixMatch = null;
-         String lower = name.toLowerCase();
+         UUID var2 = this.mc.player != null ? this.mc.player.getUUID() : null;
+         AbstractClientPlayer var3 = null;
+         String var4 = var1.toLowerCase();
 
-         for (AbstractClientPlayer p : this.mc.level.players()) {
-            if (!p.getUUID().equals(selfId)) {
-               String n = p.getName().getString();
-               if (n.equalsIgnoreCase(name)) {
-                  return p;
+         for (AbstractClientPlayer var6 : this.mc.level.players()) {
+            if (!var6.getUUID().equals(var2)) {
+               String var7 = var6.getName().getString();
+               if (var7.equalsIgnoreCase(var1)) {
+                  return var6;
                }
 
-               if (n.toLowerCase().startsWith(lower)) {
-                  if (prefixMatch != null) {
+               if (var7.toLowerCase().startsWith(var4)) {
+                  if (var3 != null) {
                      return null;
                   }
 
-                  prefixMatch = p;
+                  var3 = var6;
                }
             }
          }
 
-         return prefixMatch;
+         return var3;
       }
    }
 
-   private static double sq(double d) {
-      return d * d;
+   private static double sq(double var0) {
+      return var0 * var0;
    }
 
-   private void msg(String text) {
-      LocalPlayer p = this.mc.player;
-      if (p != null) {
-         p.sendSystemMessage(Component.literal(text));
+   private void msg(String var1) {
+      LocalPlayer var2 = this.mc.player;
+      if (var2 != null) {
+         var2.sendSystemMessage(Component.literal(var1));
       }
    }
 

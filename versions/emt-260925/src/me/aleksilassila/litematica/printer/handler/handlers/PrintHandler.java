@@ -103,15 +103,15 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Override
-   protected boolean isVerifiedNoWork(BlockPos pos) {
-      return this.level != null && SchematicStateCache.INSTANCE.isVerifiedNoWork(pos, this.level);
+   protected boolean isVerifiedNoWork(BlockPos var1) {
+      return this.level != null && SchematicStateCache.INSTANCE.isVerifiedNoWork(var1, this.level);
    }
 
    @Override
-   protected boolean shouldSkipFromScan(BlockPos pos) {
+   protected boolean shouldSkipFromScan(BlockPos var1) {
       if (ScanWhitelistCache.PRINT.active() && this.level != null) {
-         BlockState state = SchematicStateCache.INSTANCE.getSchematicState(pos);
-         return state != null && !ScanWhitelistCache.PRINT.isWhitelisted(state);
+         BlockState var2 = SchematicStateCache.INSTANCE.getSchematicState(var1);
+         return var2 != null && !ScanWhitelistCache.PRINT.isWhitelisted(var2);
       } else {
          return false;
       }
@@ -128,178 +128,164 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Override
-   protected int processTargetedScan(int remainingExecs, AtomicReference<Boolean> skipIteration) {
-      int sphericalExecuted = this.processSphericalQueueScan(remainingExecs, skipIteration);
-      if (skipIteration.get()) {
-         return sphericalExecuted;
+   protected int processTargetedScan(int var1, AtomicReference<Boolean> var2) {
+      int var3 = this.processSphericalQueueScan(var1, var2);
+      if ((Boolean)var2.get()) {
+         return var3;
       } else {
-         int budget = remainingExecs <= 0 ? -1 : remainingExecs - sphericalExecuted;
-         return remainingExecs > 0 && budget <= 0 ? sphericalExecuted : sphericalExecuted + this.processSameItemScan(budget, skipIteration);
+         int var4 = var1 <= 0 ? -1 : var1 - var3;
+         return var1 > 0 && var4 <= 0 ? var3 : var3 + this.processSameItemScan(var4, var2);
       }
    }
 
-   private int processSphericalQueueScan(int remainingExecs, AtomicReference<Boolean> skipIteration) {
-      if (!Configs.Print.SPHERICAL_PLACE.getBooleanValue() || this.level == null || this.player == null) {
-         return 0;
-      } else {
-         PrinterBox box = this.boxRef == null ? null : this.boxRef.get();
-         if (box == null) {
+   private int processSphericalQueueScan(int var1, AtomicReference<Boolean> var2) {
+      if (Configs.Print.SPHERICAL_PLACE.getBooleanValue() && this.level != null && this.player != null) {
+         PrinterBox var3 = this.boxRef == null ? null : this.boxRef.get();
+         if (var3 == null) {
             return 0;
          } else {
-            List<BlockPos> queue = SchematicStateCache.INSTANCE
-               .getPendingPositionsNearToFar(this.player.getX(), this.player.getY(), this.player.getZ());
-            if (queue.isEmpty()) {
+            List var4 = SchematicStateCache.INSTANCE.getPendingPositionsNearToFar(this.player.getX(), this.player.getY(), this.player.getZ());
+            if (var4.isEmpty()) {
                return 0;
             } else {
-               int executed = 0;
-               int attemptLimit = remainingExecs > 0 ? Math.max(remainingExecs * 2, 16) : 64;
-               int attempts = 0;
-               int timeLimit = this.getIterationTimeLimit();
-               long budgetNanos = timeLimit > 0 ? (long)timeLimit * 1000000L : 0L;
-               long startNanos = System.nanoTime();
+               int var5 = 0;
+               int var6 = var1 > 0 ? Math.max(var1 * 2, 16) : 64;
+               int var7 = 0;
+               long var8 = getTickBudgetDeadlineNanos();
 
-               for (BlockPos pos : queue) {
-                  if (skipIteration.get()
-                     || remainingExecs > 0 && executed >= remainingExecs
-                     || budgetNanos > 0L && attempts % 8 == 0 && System.nanoTime() - startNanos >= budgetNanos) {
+               for (BlockPos var11 : (java.util.Collection<BlockPos>)var4) {
+                  if ((Boolean)var2.get() || var1 > 0 && var5 >= var1 || var8 > 0L && var7 % 8 == 0 && System.nanoTime() >= var8) {
                      break;
                   }
 
-                  if (box.contains(pos) && PlayerUtils.canInteracted(pos) && !this.isOnCooldown(pos) && !this.isVerifiedNoWork(pos)) {
-                     if (++attempts > attemptLimit) {
+                  if (var3.contains(var11) && PlayerUtils.canInteracted(var11) && !this.isOnCooldown(var11) && !this.isVerifiedNoWork(var11)) {
+                     if (++var7 > var6) {
                         break;
                      }
 
-                     if (this.canProcessPos(pos)) {
-                        this.executeIteration(pos, skipIteration);
+                     if (this.canProcessPos(var11)) {
+                        this.executeIteration(var11, var2);
                         if (this.lastOutcome == PrintHandler.ExecuteOutcome.PLACED) {
-                           executed++;
+                           var5++;
                         }
                      }
                   }
                }
 
-               return executed;
+               return var5;
             }
-         }
-      }
-   }
-
-   private int processSameItemScan(int remainingExecs, AtomicReference<Boolean> skipIteration) {
-      if (Configs.Print.PLACE_SAME_ITEM_FIRST.getBooleanValue() && this.activePlacementItem != null && this.level != null) {
-         PrinterBox box = this.boxRef == null ? null : this.boxRef.get();
-         if (box == null) {
-            return 0;
-         } else {
-            Item item = this.activePlacementItem;
-            int executed = 0;
-            int attemptLimit = remainingExecs > 0 ? Math.max(remainingExecs * 2, 16) : 64;
-            int attempts = 0;
-            int timeLimit = this.getIterationTimeLimit();
-            long budgetNanos = timeLimit > 0 ? (long)timeLimit * 1000000L : 0L;
-            long startNanos = System.nanoTime();
-
-            for (BlockPos pos : SchematicStateCache.INSTANCE.getPendingPositions(item)) {
-               if (skipIteration.get()
-                  || remainingExecs > 0 && executed >= remainingExecs
-                  || budgetNanos > 0L && attempts % 8 == 0 && System.nanoTime() - startNanos >= budgetNanos) {
-                  break;
-               }
-
-               if (box.contains(pos) && PlayerUtils.canInteracted(pos) && !this.isOnCooldown(pos) && !this.isVerifiedNoWork(pos)) {
-                  if (++attempts > attemptLimit) {
-                     break;
-                  }
-
-                  if (this.canProcessPos(pos)) {
-                     this.executeIteration(pos, skipIteration);
-                     if (this.lastOutcome == PrintHandler.ExecuteOutcome.PLACED) {
-                        executed++;
-                     }
-                  }
-               }
-            }
-
-            return executed;
          }
       } else {
          return 0;
       }
    }
 
+   private int processSameItemScan(int var1, AtomicReference<Boolean> var2) {
+      if (Configs.Print.PLACE_SAME_ITEM_FIRST.getBooleanValue() && this.activePlacementItem != null && this.level != null) {
+         PrinterBox var3 = this.boxRef == null ? null : this.boxRef.get();
+         if (var3 == null) {
+            return 0;
+         } else {
+            Item var4 = this.activePlacementItem;
+            int var5 = 0;
+            int var6 = var1 > 0 ? Math.max(var1 * 2, 16) : 64;
+            int var7 = 0;
+            long var8 = getTickBudgetDeadlineNanos();
+
+            for (BlockPos var11 : SchematicStateCache.INSTANCE.getPendingPositions(var4)) {
+               if ((Boolean)var2.get() || var1 > 0 && var5 >= var1 || var8 > 0L && var7 % 8 == 0 && System.nanoTime() >= var8) {
+                  break;
+               }
+
+               if (var3.contains(var11) && PlayerUtils.canInteracted(var11) && !this.isOnCooldown(var11) && !this.isVerifiedNoWork(var11)) {
+                  if (++var7 > var6) {
+                     break;
+                  }
+
+                  if (this.canProcessPos(var11)) {
+                     this.executeIteration(var11, var2);
+                     if (this.lastOutcome == PrintHandler.ExecuteOutcome.PLACED) {
+                        var5++;
+                     }
+                  }
+               }
+            }
+
+            return var5;
+         }
+      } else {
+         return 0;
+      }
+   }
 
    @Override
-   protected int processFastRetry(int maxExecs, AtomicReference<Boolean> skipIteration) {
+   protected int processFastRetry(int var1, AtomicReference<Boolean> var2) {
       if (this.level != null && (!this.retryTable.isEmpty() || !this.pendingConfirm.isEmpty())) {
          if (!Configs.Print.PRINT_USE_PACKET.getBooleanValue()) {
             this.retryTable.clear();
             this.pendingConfirm.clear();
             return 0;
          } else {
-            long now = ClientPlayerTickManager.getCurrentHandlerTime();
-            int executed = 0;
-            ObjectIterator<Entry> confirmIt = this.pendingConfirm.long2LongEntrySet().iterator();
+            long var3 = ClientPlayerTickManager.getCurrentHandlerTime();
+            int var5 = 0;
+            ObjectIterator var6 = this.pendingConfirm.long2LongEntrySet().iterator();
 
-            while (confirmIt.hasNext()) {
-               Entry entry = (Entry)confirmIt.next();
-               long key = entry.getLongKey();
-               BlockPos pos = BlockPos.of(key);
-               if (this.isVerifiedNoWork(pos)) {
-                  confirmIt.remove();
-               } else if (now >= entry.getLongValue()) {
-                  long sentAt = entry.getLongValue() - 5L;
-                  confirmIt.remove();
-                  this.retryTable.put(key, Math.max(now, sentAt + (long)Math.max(5, getPlaceCooldown())));
+            while (var6.hasNext()) {
+               Entry var7 = (Entry)var6.next();
+               long var8 = var7.getLongKey();
+               BlockPos var10 = BlockPos.of(var8);
+               if (this.isVerifiedNoWork(var10)) {
+                  var6.remove();
+               } else if (var3 >= var7.getLongValue()) {
+                  long var11 = var7.getLongValue() - 5L;
+                  var6.remove();
+                  this.retryTable.put(var8, Math.max(var3, var11 + (long)Math.max(5, getPlaceCooldown())));
                }
             }
 
             if (this.retryTable.isEmpty()) {
-               return executed;
+               return var5;
             } else {
-               LongArrayList dueKeys = new LongArrayList();
-               ObjectIterator var22 = this.retryTable.long2LongEntrySet().iterator();
+               LongArrayList var19 = new LongArrayList();
+               ObjectIterator var20 = this.retryTable.long2LongEntrySet().iterator();
 
-               while (var22.hasNext()) {
-                  Entry entry = (Entry)var22.next();
-                  if (now >= entry.getLongValue()) {
-                     dueKeys.add(entry.getLongKey());
+               while (var20.hasNext()) {
+                  Entry var9 = (Entry)var20.next();
+                  if (var3 >= var9.getLongValue()) {
+                     var19.add(var9.getLongKey());
                   }
                }
 
-               int attemptLimit = maxExecs > 0 ? Math.max(maxExecs * 2, 16) : 64;
-               int attempts = 0;
-               int timeLimit = this.getIterationTimeLimit();
-               long budgetNanos = timeLimit > 0 ? (long)timeLimit * 1000000L : 0L;
-               long startNanos = System.nanoTime();
+               int var21 = var1 > 0 ? Math.max(var1 * 2, 16) : 64;
+               int var22 = 0;
+               long var23 = getTickBudgetDeadlineNanos();
 
-               for (long key : dueKeys.toLongArray()) {
-                  if (skipIteration.get()
-                     || maxExecs > 0 && executed >= maxExecs
-                     || budgetNanos > 0L && attempts % 8 == 0 && System.nanoTime() - startNanos >= budgetNanos) {
+               for (long var16 : var19.toLongArray()) {
+                  if ((Boolean)var2.get() || var1 > 0 && var5 >= var1 || var23 > 0L && var22 % 8 == 0 && System.nanoTime() >= var23) {
                      break;
                   }
 
-                  this.retryTable.remove(key);
-                  BlockPos pos = BlockPos.of(key);
-                  if (!this.isVerifiedNoWork(pos) && PlayerUtils.canInteracted(pos)) {
-                     if (++attempts > attemptLimit) {
+                  this.retryTable.remove(var16);
+                  BlockPos var18 = BlockPos.of(var16);
+                  if (!this.isVerifiedNoWork(var18) && PlayerUtils.canInteracted(var18)) {
+                     if (++var22 > var21) {
                         break;
                      }
 
-                     if (this.canProcessPos(pos)) {
-                        this.executeIteration(pos, skipIteration);
+                     if (this.canProcessPos(var18)) {
+                        this.executeIteration(var18, var2);
                         if (this.lastOutcome == PrintHandler.ExecuteOutcome.PLACED) {
-                           executed++;
+                           var5++;
                         }
 
-                        if (skipIteration.get()) {
+                        if ((Boolean)var2.get()) {
                            break;
                         }
                      }
                   }
                }
 
-               return executed;
+               return var5;
             }
          }
       } else {
@@ -308,80 +294,83 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Override
-   public boolean canProcessPos(BlockPos blockPos) {
-      // 上一次点击还在等服务端确认：这个坐标先跳过。
-      // 发包放置没有客户端预测，这期间再点一次会被服务端当成"贴在相邻面放置"
-      if (client.level != null && PlacementPending.blocked(client.level, blockPos.asLong())) {
-         return false;
-      }
-
-      if (!Configs.Print.PLACE_SAME_ITEM_FIRST.getBooleanValue()) {
-         this.activePlacementItem = null;
-         this.nextPlacementItemTick = 0L;
-         this.lastActivePlacementTick = 0L;
-      }
-
-      WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
-      if (schematic == null) {
-         return false;
-      } else if (LitematicaUtils.getSchematicBlockState(blockPos) == null) {
+   public boolean canProcessPos(BlockPos var1) {
+      if (client.level != null && PlacementPending.blocked(client.level, var1.asLong())) {
          return false;
       } else {
-         this.ctx = new SchematicBlockContext(client, this.level, schematic, blockPos);
-         if (PrintHandler.SkipListCache.isSkipped(this.ctx.requiredState)) {
+         if (!Configs.Print.PLACE_SAME_ITEM_FIRST.getBooleanValue()) {
+            this.activePlacementItem = null;
+            this.nextPlacementItemTick = 0L;
+            this.lastActivePlacementTick = 0L;
+         }
+
+         WorldSchematic var2 = SchematicWorldHandler.getSchematicWorld();
+         if (var2 == null) {
             return false;
-         } else if (!ScanWhitelistCache.PRINT.isWhitelisted(this.ctx.requiredState)) {
-            return false;
-         } else if (Configs.Print.PRINT_SKIP_SHULKER.getBooleanValue() && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock) {
-            return false;
-         } else if (Configs.Print.PRINT_SHULKER_AFTER_ORDINARY.getBooleanValue()
-            && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock
-            && PrintTaskController.INSTANCE.hasPendingOrdinaryInRange(true)) {
+         } else if (LitematicaUtils.getSchematicBlockState(var1) == null) {
             return false;
          } else {
-            Action waterTask = PrintTaskController.INSTANCE.handle(this.ctx);
-            if (waterTask != null) {
-               this.action = waterTask;
-               this.icePlacementTask = true;
-               return true;
+            this.ctx = new SchematicBlockContext(client, this.level, var2, var1);
+            if (PrintHandler.SkipListCache.isSkipped(this.ctx.requiredState)) {
+               return false;
+            } else if (!ScanWhitelistCache.PRINT.isWhitelisted(this.ctx.requiredState)) {
+               return false;
+            } else if (Configs.Print.PRINT_SKIP_SHULKER.getBooleanValue() && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock) {
+               return false;
+            } else if (Configs.Print.PRINT_SHULKER_AFTER_ORDINARY.getBooleanValue()
+               && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock
+               && PrintTaskController.INSTANCE.hasPendingOrdinaryInRange(true)) {
+               return false;
             } else {
-               this.icePlacementTask = false;
-               if (PrintTaskController.INSTANCE.isIcePlaced(blockPos) || PrintTaskController.INSTANCE.isWaitingWater(blockPos)) {
-                  return false;
-               } else if (PrintTaskController.INSTANCE.isBreaking(blockPos)) {
-                  this.action = new Action();
+               Action var3 = PrintTaskController.INSTANCE.handle(this.ctx);
+               if (var3 != null) {
+                  this.action = var3;
+                  this.icePlacementTask = true;
                   return true;
                } else {
-                  Action action = Guides.INSTANCE.buildAction(this.ctx).orElse(null);
-                  if (action == null) {
-                     if (Configs.Print.SAFELY_OBSERVER.getBooleanValue() && this.ctx.requiredState.getBlock() instanceof ObserverBlock) {
-                        this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
-                     }
-
+                  this.icePlacementTask = false;
+                  if (PrintTaskController.INSTANCE.isIcePlaced(var1) || PrintTaskController.INSTANCE.isWaitingWater(var1)) {
                      return false;
+                  } else if (PrintTaskController.INSTANCE.isBreaking(var1)) {
+                     this.action = new Action();
+                     return true;
                   } else {
-                     if (!(action instanceof ClickAction)) {
-                        boolean allAir = true;
+                     Action var4 = Guides.INSTANCE.buildAction(this.ctx).orElse(null);
+                     if (var4 == null) {
+                        if (Configs.Print.SAFELY_OBSERVER.getBooleanValue() && this.ctx.requiredState.getBlock() instanceof ObserverBlock) {
+                           this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
+                        }
 
-                        for (Item reqItem : action.getRequiredItems(this.ctx.requiredState.getBlock())) {
-                           if (reqItem != null && reqItem != Items.AIR) {
-                              allAir = false;
-                              break;
+                        return false;
+                     } else {
+                        if (!(var4 instanceof ClickAction)) {
+                           boolean var5 = true;
+
+                           for (Item var9 : var4.getRequiredItems(this.ctx.requiredState.getBlock())) {
+                              if (var9 != null && var9 != Items.AIR) {
+                                 var5 = false;
+                                 break;
+                              }
+                           }
+
+                           if (var5) {
+                              this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
+                              return false;
                            }
                         }
 
-                        if (allAir) {
-                           this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+                        if (this.isPlacementImpossibleNow(var4)) {
+                           this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
                            return false;
+                        } else {
+                           Item var10 = this.getPlacementItem(var4);
+                           if (var10 != null && !this.canPlaceItemNow(var10)) {
+                              return false;
+                           } else {
+                              this.action = var4;
+                              return true;
+                           }
                         }
-                     }
-
-                     Item placementItem = this.getPlacementItem(action);
-                     if (placementItem != null && !this.canPlaceItemNow(placementItem)) {
-                        return false;
-                     } else {
-                        this.action = action;
-                        return true;
                      }
                   }
                }
@@ -390,11 +379,9 @@ public class PrintHandler extends ClientPlayerTickHandler {
       }
    }
 
-   /** 切换维度/重开世界时清掉快速重试表与本轮缓存的选物/扫描记忆，否则旧坐标会一直被当成"待重试" */
    public void resetFastRetry() {
       this.retryTable.clear();
       this.pendingConfirm.clear();
-      // 选物轮转、扫描记忆、SchematicBlockContext 都绑定上一会话的世界与坐标，必须一起清
       this.action = null;
       this.ctx = null;
       this.activePlacementItem = null;
@@ -406,149 +393,150 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Override
-   protected void executeIteration(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
-      PrintHandler.ExecuteOutcome outcome = this.doExecute(blockPos, skipIteration);
-      this.lastOutcome = outcome;
-      this.setExecuteConsumedQuota(outcome == PrintHandler.ExecuteOutcome.PLACED);
+   protected void executeIteration(BlockPos var1, AtomicReference<Boolean> var2) {
+      PrintHandler.ExecuteOutcome var3 = this.doExecute(var1, var2);
+      this.lastOutcome = var3;
+      this.setExecuteConsumedQuota(var3 == PrintHandler.ExecuteOutcome.PLACED);
       if (Configs.Print.PRINT_USE_PACKET.getBooleanValue()) {
-         long key = blockPos.asLong();
-         long now = ClientPlayerTickManager.getCurrentHandlerTime();
-         switch (outcome) {
+         long var4 = var1.asLong();
+         long var6 = ClientPlayerTickManager.getCurrentHandlerTime();
+         switch (var3) {
             case PLACED:
-               this.retryTable.remove(key);
-               this.pendingConfirm.put(key, now + 5L);
+               this.retryTable.remove(var4);
+               this.pendingConfirm.put(var4, var6 + 5L);
                break;
             case FAILED:
-               this.pendingConfirm.remove(key);
-               this.retryTable.put(key, now + (long)Math.max(1, getPlaceCooldown()));
+               this.pendingConfirm.remove(var4);
+               this.retryTable.put(var4, var6 + (long)Math.max(1, getPlaceCooldown()));
                break;
             case DEFERRED:
-               this.retryTable.remove(key);
-               this.pendingConfirm.remove(key);
+               this.retryTable.remove(var4);
+               this.pendingConfirm.remove(var4);
          }
       }
    }
 
-   private PrintHandler.ExecuteOutcome doExecute(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
-      this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
-      if (PrintTaskController.INSTANCE.isBreaking(blockPos)) {
-         BreakUtils.INSTANCE.add(blockPos);
-         this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+   private PrintHandler.ExecuteOutcome doExecute(BlockPos var1, AtomicReference<Boolean> var2) {
+      this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
+      if (PrintTaskController.INSTANCE.isBreaking(var1)) {
+         BreakUtils.INSTANCE.add(var1);
+         this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
          return PrintHandler.ExecuteOutcome.DEFERRED;
       } else {
          if (Configs.Print.PRINT_ONLY_EMPTY_SHULKER.getBooleanValue() && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock) {
-            ShulkerPlacementGuard.GuardResult guardResult = ShulkerPlacementGuard.INSTANCE.evaluate(this.ctx);
-            switch (guardResult) {
+            ShulkerPlacementGuard.GuardResult var3 = ShulkerPlacementGuard.INSTANCE.evaluate(this.ctx);
+            switch (var3) {
                case WAIT_OTHER_BLOCKS:
                case WAIT_CLOSE:
                case WAIT_CONFIRM:
-                  this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+                  this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
                   return PrintHandler.ExecuteOutcome.DEFERRED;
                case NO_EMPTY:
                   this.requestCloudStoreRefill(new Item[]{this.ctx.requiredState.getBlock().asItem()});
-                  this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+                  this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
                   return PrintHandler.ExecuteOutcome.DEFERRED;
                case READY:
             }
          }
 
          if (Configs.Print.FALLING_CHECK.getBooleanValue() && this.ctx.requiredState.getBlock() instanceof FallingBlock) {
-            BlockPos downPos = blockPos.below();
-            if (FallingBlock.isFree(this.level.getBlockState(downPos))) {
+            BlockPos var11 = var1.below();
+            if (FallingBlock.isFree(this.level.getBlockState(var11))) {
                MessageUtils.setOverlayMessage(I18n.BLOCK_NO_SUPPORT.getName(this.ctx.getRequiredBlockName().getString()));
                return PrintHandler.ExecuteOutcome.FAILED;
             }
 
-            if (LitematicaUtils.getSchematicBlockState(downPos) == null
-               || !BlockStateUtils.statesEqualIgnoreProperties(this.level.getBlockState(downPos), LitematicaUtils.getSchematicBlockState(downPos))) {
+            if (LitematicaUtils.getSchematicBlockState(var11) == null
+               || !BlockStateUtils.statesEqualIgnoreProperties(this.level.getBlockState(var11), LitematicaUtils.getSchematicBlockState(var11))) {
                MessageUtils.setOverlayMessage(I18n.BLOCK_MISMATCH.getName(this.ctx.getRequiredBlockName().getString()));
                return PrintHandler.ExecuteOutcome.FAILED;
             }
          }
 
-         Item[] reqItems = this.action.getRequiredItems(this.ctx.requiredState.getBlock());
-         Item placementItem = this.getPlacementItem(this.action);
-         boolean shulkerReady = Configs.Print.PRINT_ONLY_EMPTY_SHULKER.getBooleanValue()
-            && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock
-            && ShulkerPlacementGuard.INSTANCE.isReady(blockPos);
-         // 主手或副手已经拿着需要的物品就不必换手了（副手拿建材的情况由 ActionManager 直接用副手放置）
-         if (!shulkerReady
-            && !isFreeHandClick(this.action, reqItems)
-            && !InventoryUtils.isRequiredItemInHands(this.player, reqItems)
-            && !InventoryUtils.switchToItems(this.player, reqItems)) {
-            this.requestCloudStoreRefill(reqItems);
+         if (this.isPlacementImpossibleNow(this.action)) {
             return PrintHandler.ExecuteOutcome.FAILED;
          } else {
-            Direction side = this.action.getValidSide(this.level, blockPos);
-            if (side == null) {
-               return PrintHandler.ExecuteOutcome.FAILED;
-            } else if (Configs.Print.PLACE_IN_AIR.getBooleanValue()
-               && !this.action.requiresSupport()
-               && !(this.action instanceof ClickAction)
-               && !BlockUtils.isReplaceable(this.level.getBlockState(blockPos))) {
+            Item[] var12 = this.action.getRequiredItems(this.ctx.requiredState.getBlock());
+            Item var4 = this.getPlacementItem(this.action);
+            boolean var5 = Configs.Print.PRINT_ONLY_EMPTY_SHULKER.getBooleanValue()
+               && this.ctx.requiredState.getBlock() instanceof ShulkerBoxBlock
+               && ShulkerPlacementGuard.INSTANCE.isReady(var1);
+            if (!var5
+               && !isFreeHandClick(this.action, var12)
+               && !InventoryUtils.isRequiredItemInHands(this.player, var12)
+               && !InventoryUtils.switchToItems(this.player, var12)) {
+               this.requestCloudStoreRefill(var12);
                return PrintHandler.ExecuteOutcome.FAILED;
             } else {
-               boolean ridingGhast = GhastRideState.riddenGhast(this.player) != null;
-               if (GhastShiftBlacklist.contains(this.player, blockPos)) {
-                  return PrintHandler.ExecuteOutcome.DEFERRED;
+               Direction var6 = this.action.getValidSide(this.level, var1);
+               if (var6 == null) {
+                  return PrintHandler.ExecuteOutcome.FAILED;
+               } else if (Configs.Print.PLACE_IN_AIR.getBooleanValue()
+                  && !this.action.requiresSupport()
+                  && !(this.action instanceof ClickAction)
+                  && !BlockUtils.isReplaceable(this.level.getBlockState(var1))) {
+                  return PrintHandler.ExecuteOutcome.FAILED;
                } else {
-                  boolean useShift;
-                  if (this.action.getShift() == null) {
-                     useShift = Implementation.isInteractive(this.level.getBlockState(blockPos.relative(side)).getBlock())
-                           && !(this.action instanceof ClickAction)
-                        || Configs.Print.PRINT_FORCED_SNEAK.getBooleanValue() && !ridingGhast;
-                  } else {
-                     useShift = this.action.getShift();
-                  }
-
-                  if (useShift && ridingGhast) {
-                     GhastShiftBlacklist.add(this.player, blockPos);
+                  boolean var7 = GhastRideState.riddenGhast(this.player) != null;
+                  if (GhastShiftBlacklist.contains(this.player, var1)) {
                      return PrintHandler.ExecuteOutcome.DEFERRED;
                   } else {
-                     this.action.setActionSource(ActionManager.ActionSource.PRINT);
-                     this.action.queueAction(blockPos, side, useShift, this.player, reqItems);
-                     // 记下这一击真正要改的坐标与发送前状态：发送成功后登记进待确认表
-                     ActionManager.INSTANCE.trackPrint(blockPos, this.action);
-                     if (this.icePlacementTask) {
-                        ActionManager.INSTANCE.setQueueCompletionListener(sendResultx -> {
-                           if (sendResultx.isSent()) {
-                              PrintTaskController.INSTANCE.onIcePlaceSent(blockPos);
-                           }
-                        });
-                     }
-
-                     Vec3 hitModifier = LitematicaUtils.usePrecisionPlacement(blockPos, this.ctx.requiredState);
-                     if (hitModifier != null) {
-                        ActionManager.INSTANCE.hitModifier = hitModifier;
-                        ActionManager.INSTANCE.useProtocol = true;
-                     }
-
-                     ActionManager.INSTANCE
-                        .setQueuedDirectionalPlacement(Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.action.isDirectional());
-                     ActionManager.INSTANCE.setLook(this.action.getPlayerLook());
-                     ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(this.action.getNeedWaitModifyLook());
-                     ActionManager.INSTANCE.setWaitForHorizontalLook(this.action.isWaitForHorizontalLook());
-                     ActionManager.SendResult sendResult = ActionManager.INSTANCE.sendQueue(this.player);
-                     if (sendResult.isSent() && Configs.Print.PRINT_USE_PACKET.getBooleanValue()) {
-                        PacketSoundConfirmationTracker.trackPlacement(blockPos, this.ctx.requiredState);
-                     }
-
-                     if (sendResult.isSent() && placementItem != null && Configs.Print.PLACE_SAME_ITEM_FIRST.getBooleanValue()) {
-                        this.activePlacementItem = placementItem;
-                        this.lastActivePlacementTick = this.level.getGameTime();
-                     }
-
-                     if (sendResult.isWaiting() || sendResult == ActionManager.SendResult.RESERVE_LIMIT) {
-                        skipIteration.set(true);
-                     }
-
-                     if (this.action.getCooldownTicksOverride() >= 0) {
-                        this.setCooldown(blockPos, this.action.getCooldownTicksOverride());
+                     boolean var8;
+                     if (this.action.getShift() == null) {
+                        var8 = Implementation.isInteractive(this.level.getBlockState(var1.relative(var6)).getBlock()) && !(this.action instanceof ClickAction)
+                           || Configs.Print.PRINT_FORCED_SNEAK.getBooleanValue() && !var7;
                      } else {
-                        this.setCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+                        var8 = this.action.getShift();
                      }
 
-                     return sendResult.isSent() ? PrintHandler.ExecuteOutcome.PLACED : PrintHandler.ExecuteOutcome.FAILED;
+                     if (var8 && var7) {
+                        GhastShiftBlacklist.add(this.player, var1);
+                        return PrintHandler.ExecuteOutcome.DEFERRED;
+                     } else {
+                        this.action.setActionSource(ActionManager.ActionSource.PRINT);
+                        this.action.queueAction(var1, var6, var8, this.player, var12);
+                        ActionManager.INSTANCE.trackPrint(var1, this.action);
+                        if (this.icePlacementTask) {
+                           ActionManager.INSTANCE.setQueueCompletionListener(var1x -> {
+                              if (var1x.isSent()) {
+                                 PrintTaskController.INSTANCE.onIcePlaceSent(var1);
+                              }
+                           });
+                        }
+
+                        Vec3 var9 = LitematicaUtils.usePrecisionPlacement(var1, this.ctx.requiredState);
+                        if (var9 != null) {
+                           ActionManager.INSTANCE.hitModifier = var9;
+                           ActionManager.INSTANCE.useProtocol = true;
+                        }
+
+                        ActionManager.INSTANCE
+                           .setQueuedDirectionalPlacement(Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.action.isDirectional());
+                        ActionManager.INSTANCE.setLook(this.action.getPlayerLook());
+                        ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(this.action.getNeedWaitModifyLook());
+                        ActionManager.INSTANCE.setWaitForHorizontalLook(this.action.isWaitForHorizontalLook());
+                        ActionManager.SendResult var10 = ActionManager.INSTANCE.sendQueue(this.player);
+                        if (var10.isSent() && Configs.Print.PRINT_USE_PACKET.getBooleanValue()) {
+                           PacketSoundConfirmationTracker.trackPlacement(var1, this.ctx.requiredState);
+                        }
+
+                        if (var10.isSent() && var4 != null && Configs.Print.PLACE_SAME_ITEM_FIRST.getBooleanValue()) {
+                           this.activePlacementItem = var4;
+                           this.lastActivePlacementTick = this.level.getGameTime();
+                        }
+
+                        if (var10.isWaiting() || var10 == ActionManager.SendResult.RESERVE_LIMIT) {
+                           var2.set(true);
+                        }
+
+                        if (this.action.getCooldownTicksOverride() >= 0) {
+                           this.setCooldown(var1, this.action.getCooldownTicksOverride());
+                        } else {
+                           this.setCooldown(var1, ConfigUtils.getPlaceCooldown());
+                        }
+
+                        return var10.isSent() ? PrintHandler.ExecuteOutcome.PLACED : PrintHandler.ExecuteOutcome.FAILED;
+                     }
                   }
                }
             }
@@ -557,18 +545,18 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Nullable
-   private Item getPlacementItem(Action action) {
-      Item targetItem = this.ctx.requiredState.getBlock().asItem();
-      if (targetItem == Items.AIR) {
+   private Item getPlacementItem(Action var1) {
+      Item var2 = this.ctx.requiredState.getBlock().asItem();
+      if (var2 == Items.AIR) {
          return null;
       } else {
-         Item[] requiredItems = action.getRequiredItems(this.ctx.requiredState.getBlock());
-         if (isFreeHandClick(action, requiredItems)) {
+         Item[] var3 = var1.getRequiredItems(this.ctx.requiredState.getBlock());
+         if (isFreeHandClick(var1, var3)) {
             return null;
          } else {
-            for (Item requiredItem : requiredItems) {
-               if (requiredItem == targetItem) {
-                  return targetItem;
+            for (Item var7 : var3) {
+               if (var7 == var2) {
+                  return var2;
                }
             }
 
@@ -577,83 +565,96 @@ public class PrintHandler extends ClientPlayerTickHandler {
       }
    }
 
-   private boolean canPlaceItemNow(Item item) {
-      long tick = this.level.getGameTime();
-      if (tick < this.nextPlacementItemTick) {
+   private boolean isPlacementImpossibleNow(Action var1) {
+      if (this.level == null || this.ctx == null || var1 == null) {
+         return true;
+      } else {
+         return Configs.Print.PLACE_IN_AIR.getBooleanValue()
+               && !var1.requiresSupport()
+               && !(var1 instanceof ClickAction)
+               && !BlockUtils.isReplaceable(this.level.getBlockState(this.ctx.blockPos))
+            ? true
+            : var1.getValidSide(this.level, this.ctx.blockPos) == null;
+      }
+   }
+
+   private boolean canPlaceItemNow(Item var1) {
+      long var2 = this.level.getGameTime();
+      if (var2 < this.nextPlacementItemTick) {
          return false;
-      } else if (this.activePlacementItem != null && this.activePlacementItem != item) {
+      } else if (this.activePlacementItem != null && this.activePlacementItem != var1) {
          if (this.hasPendingPlacement(this.activePlacementItem)
-            && tick - this.lastActivePlacementTick <= Math.max((long)Configs.Print.ITEM_SWITCH_INTERVAL.getIntegerValue() * 5L, 1L)) {
+            && var2 - this.lastActivePlacementTick <= Math.max((long)Configs.Print.ITEM_SWITCH_INTERVAL.getIntegerValue() * 5L, 1L)) {
             return false;
          } else {
             this.activePlacementItem = null;
-            int interval = Configs.Print.ITEM_SWITCH_INTERVAL.getIntegerValue();
-            this.nextPlacementItemTick = tick + (long)interval;
-            return interval == 0;
+            int var4 = Configs.Print.ITEM_SWITCH_INTERVAL.getIntegerValue();
+            this.nextPlacementItemTick = var2 + (long)var4;
+            return var4 == 0;
          }
       } else {
          return true;
       }
    }
 
-   private boolean hasPendingPlacement(Item item) {
-      WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
-      PrinterBox box = this.boxRef == null ? null : this.boxRef.get();
-      if (schematic != null && box != null) {
-         int boxId = System.identityHashCode(box);
-         long now = this.level.getGameTime();
-         long revision = SchematicStateCache.INSTANCE.getRevision();
-         if (this.memoScanItem == item && this.memoScanBoxId == boxId && this.memoScanRevision == revision && now - this.memoScanTick < 10L) {
+   private boolean hasPendingPlacement(Item var1) {
+      WorldSchematic var2 = SchematicWorldHandler.getSchematicWorld();
+      PrinterBox var3 = this.boxRef == null ? null : this.boxRef.get();
+      if (var2 != null && var3 != null) {
+         int var4 = System.identityHashCode(var3);
+         long var5 = this.level.getGameTime();
+         long var7 = SchematicStateCache.INSTANCE.getRevision();
+         if (this.memoScanItem == var1 && this.memoScanBoxId == var4 && this.memoScanRevision == var7 && var5 - this.memoScanTick < 10L) {
             return this.memoScanResult;
          } else {
-            boolean result = false;
+            boolean var9 = false;
 
-            for (BlockPos pos : SchematicStateCache.INSTANCE.getPendingPositions(item)) {
-               if (box.contains(pos) && PlayerUtils.canInteracted(pos)) {
-                  BlockState required = LitematicaUtils.getSchematicBlockState(pos);
-                  if (required != null
-                     && required.getBlock().asItem() == item
-                     && !BlockStateUtils.statesEqualIgnoreProperties(this.level.getBlockState(pos), required)) {
-                     result = true;
+            for (BlockPos var11 : SchematicStateCache.INSTANCE.getPendingPositions(var1)) {
+               if (var3.contains(var11) && PlayerUtils.canInteracted(var11)) {
+                  BlockState var12 = LitematicaUtils.getSchematicBlockState(var11);
+                  if (var12 != null
+                     && var12.getBlock().asItem() == var1
+                     && !BlockStateUtils.statesEqualIgnoreProperties(this.level.getBlockState(var11), var12)) {
+                     var9 = true;
                      break;
                   }
                }
             }
 
-            if (!result) {
-               for (BlockPos posx : box) {
-                  if (PlayerUtils.canInteracted(posx) && LitematicaUtils.isSchematicBlock(posx)) {
-                     BlockState required = LitematicaUtils.getSchematicBlockState(posx);
-                     if (required != null
-                        && required.getBlock().asItem() == item
-                        && !BlockStateUtils.statesEqualIgnoreProperties(this.level.getBlockState(posx), required)) {
-                        result = true;
+            if (!var9) {
+               for (BlockPos var14 : var3) {
+                  if (PlayerUtils.canInteracted(var14) && LitematicaUtils.isSchematicBlock(var14)) {
+                     BlockState var15 = LitematicaUtils.getSchematicBlockState(var14);
+                     if (var15 != null
+                        && var15.getBlock().asItem() == var1
+                        && !BlockStateUtils.statesEqualIgnoreProperties(this.level.getBlockState(var14), var15)) {
+                        var9 = true;
                         break;
                      }
                   }
                }
             }
 
-            this.memoScanItem = item;
-            this.memoScanBoxId = boxId;
-            this.memoScanRevision = revision;
-            this.memoScanTick = now;
-            this.memoScanResult = result;
-            return result;
+            this.memoScanItem = var1;
+            this.memoScanBoxId = var4;
+            this.memoScanRevision = var7;
+            this.memoScanTick = var5;
+            this.memoScanResult = var9;
+            return var9;
          }
       } else {
          return false;
       }
    }
 
-   private static boolean isFreeHandClick(Action action, Item[] reqItems) {
-      if (!(action instanceof ClickAction)) {
+   private static boolean isFreeHandClick(Action var0, Item[] var1) {
+      if (!(var0 instanceof ClickAction)) {
          return false;
-      } else if (reqItems == null) {
+      } else if (var1 == null) {
          return true;
       } else {
-         for (Item item : reqItems) {
-            if (item != null && item != Items.AIR) {
+         for (Item var5 : var1) {
+            if (var5 != null && var5 != Items.AIR) {
                return false;
             }
          }
@@ -663,66 +664,64 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    private Set<Item> collectMissingMaterials() {
-      PrinterBox box = this.boxRef == null ? null : this.boxRef.get();
-      if (box == null) {
+      PrinterBox var1 = this.boxRef == null ? null : this.boxRef.get();
+      if (var1 == null) {
          return new HashSet<>();
       } else if (InventoryUtils.hasRecentlyOpenedShulker(this.player)) {
          return new HashSet<>();
       } else {
-         int timeLimit = this.getIterationTimeLimit();
-         long budgetNanos = timeLimit > 0 ? (long)timeLimit * 1000000L : 0L;
-         long startNanos = System.nanoTime();
-         Set<Item> required = new HashSet<>();
-         int scanned = 0;
+         long var2 = getTickBudgetDeadlineNanos();
+         HashSet var4 = new HashSet();
+         int var5 = 0;
 
-         for (BlockPos pos : box) {
-            scanned++;
-            if (scanned > 20000 || budgetNanos > 0L && scanned % 256 == 0 && System.nanoTime() - startNanos >= budgetNanos) {
+         for (BlockPos var7 : var1) {
+            var5++;
+            if (var5 > 20000 || var2 > 0L && var5 % 256 == 0 && System.nanoTime() >= var2) {
                break;
             }
 
-            if (PlayerUtils.canInteracted(pos)
-               && LitematicaUtils.isSchematicBlock(pos)
-               && (this.getSelectionType() == null || PlayerUtils.isPositionInSelectionRange(this.player, pos, this.getSelectionType()))) {
-               Item[] reqItems = this.getRequiredItemsFor(pos);
-               if (reqItems != null) {
-                  for (Item reqItem : reqItems) {
-                     if (reqItem != null && reqItem != Items.AIR) {
-                        required.add(reqItem);
+            if (PlayerUtils.canInteracted(var7)
+               && LitematicaUtils.isSchematicBlock(var7)
+               && (this.getSelectionType() == null || PlayerUtils.isPositionInSelectionRange(this.player, var7, this.getSelectionType()))) {
+               Item[] var8 = this.getRequiredItemsFor(var7);
+               if (var8 != null) {
+                  for (Item var12 : var8) {
+                     if (var12 != null && var12 != Items.AIR) {
+                        var4.add(var12);
                      }
                   }
                }
             }
          }
 
-         Set<Item> missing = new HashSet<>();
+         HashSet var13 = new HashSet();
 
-         for (Item reqItemx : required) {
-            if (InventoryUtils.countAvailableIncludingShulkers(this.player, reqItemx) == 0) {
-               missing.add(reqItemx);
+         for (Item var15 : (java.util.Collection<Item>)var4) {
+            if (InventoryUtils.countAvailableIncludingShulkers(this.player, var15) == 0) {
+               var13.add(var15);
             }
          }
 
-         return missing;
+         return var13;
       }
    }
 
    @Nullable
-   private Item[] getRequiredItemsFor(BlockPos pos) {
-      WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
-      if (schematic == null) {
+   private Item[] getRequiredItemsFor(BlockPos var1) {
+      WorldSchematic var2 = SchematicWorldHandler.getSchematicWorld();
+      if (var2 == null) {
          return null;
       } else {
-         SchematicBlockContext context = new SchematicBlockContext(client, this.level, schematic, pos);
-         if (PrintHandler.SkipListCache.isSkipped(context.requiredState)) {
+         SchematicBlockContext var3 = new SchematicBlockContext(client, this.level, var2, var1);
+         if (PrintHandler.SkipListCache.isSkipped(var3.requiredState)) {
             return null;
-         } else if (Configs.Print.PRINT_SKIP_SHULKER.getBooleanValue() && context.requiredState.getBlock() instanceof ShulkerBoxBlock) {
+         } else if (Configs.Print.PRINT_SKIP_SHULKER.getBooleanValue() && var3.requiredState.getBlock() instanceof ShulkerBoxBlock) {
             return null;
          } else {
-            BlockState required = context.requiredState;
-            if (!required.isAir() && !(required.getBlock() instanceof LiquidBlock)) {
-               BlockMatchResult match = BlockMatchResult.compare(context);
-               return match != BlockMatchResult.MISSING && match != BlockMatchResult.WRONG_BLOCK ? null : new Item[]{required.getBlock().asItem()};
+            BlockState var4 = var3.requiredState;
+            if (!var4.isAir() && !(var4.getBlock() instanceof LiquidBlock)) {
+               BlockMatchResult var5 = BlockMatchResult.compare(var3);
+               return var5 != BlockMatchResult.MISSING && var5 != BlockMatchResult.WRONG_BLOCK ? null : new Item[]{var4.getBlock().asItem()};
             } else {
                return null;
             }
@@ -730,22 +729,22 @@ public class PrintHandler extends ClientPlayerTickHandler {
       }
    }
 
-   private void requestCloudStoreRefill(Item[] reqItems) {
+   private void requestCloudStoreRefill(Item[] var1) {
       if (Configs.Special.PRINT_CLOUD_STORE_REFILL.getBooleanValue() && !CloudStoreUtils.isRefillInCooldown()) {
-         Set<Item> missing = this.collectMissingMaterials();
-         if (reqItems != null) {
-            for (Item reqItem : reqItems) {
-               if (reqItem != null
-                  && reqItem != Items.AIR
-                  && InventoryUtils.countAvailableIncludingShulkers(this.player, reqItem) == 0
+         Set var2 = this.collectMissingMaterials();
+         if (var1 != null) {
+            for (Item var6 : var1) {
+               if (var6 != null
+                  && var6 != Items.AIR
+                  && InventoryUtils.countAvailableIncludingShulkers(this.player, var6) == 0
                   && !InventoryUtils.hasRecentlyOpenedShulker(this.player)) {
-                  missing.add(reqItem);
+                  var2.add(var6);
                }
             }
          }
 
-         if (!missing.isEmpty()) {
-            CloudStoreUtils.tryRequestRefillMany(this.player, missing, Configs.Special.PRINT_CLOUD_STORE_REFILL_AMOUNT.getIntegerValue());
+         if (!var2.isEmpty()) {
+            CloudStoreUtils.tryRequestRefillMany(this.player, var2, Configs.Special.PRINT_CLOUD_STORE_REFILL_AMOUNT.getIntegerValue());
          }
       }
    }
@@ -756,8 +755,8 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Generated
-   public void setPistonNeedFix(boolean pistonNeedFix) {
-      this.pistonNeedFix = pistonNeedFix;
+   public void setPistonNeedFix(boolean var1) {
+      this.pistonNeedFix = var1;
    }
 
    @Generated
@@ -766,8 +765,8 @@ public class PrintHandler extends ClientPlayerTickHandler {
    }
 
    @Generated
-   public void setPrinterMemorySync(boolean printerMemorySync) {
-      this.printerMemorySync = printerMemorySync;
+   public void setPrinterMemorySync(boolean var1) {
+      this.printerMemorySync = var1;
    }
 
    private static enum ExecuteOutcome {
@@ -783,21 +782,21 @@ public class PrintHandler extends ClientPlayerTickHandler {
       private static final Map<BlockState, Boolean> matchCache = new HashMap<>();
       private static int matchModeRevision = -1;
 
-      static boolean isSkipped(BlockState requiredState) {
-         boolean en = Configs.Print.PRINT_SKIP.getBooleanValue();
-         List<String> cur = Configs.Print.PRINT_SKIP_LIST.getStrings();
-         int rev = PinYinSearchUtils.getMatchModeRevision();
-         if (en != enabled || rev != matchModeRevision || cur.size() != source.size() || !cur.equals(source)) {
-            enabled = en;
-            matchModeRevision = rev;
-            source = List.copyOf(cur);
-            patterns = List.copyOf(cur);
+      static boolean isSkipped(BlockState var0) {
+         boolean var1 = Configs.Print.PRINT_SKIP.getBooleanValue();
+         List var2 = Configs.Print.PRINT_SKIP_LIST.getStrings();
+         int var3 = PinYinSearchUtils.getMatchModeRevision();
+         if (var1 != enabled || var3 != matchModeRevision || var2.size() != source.size() || !var2.equals(source)) {
+            enabled = var1;
+            matchModeRevision = var3;
+            source = List.copyOf(var2);
+            patterns = List.copyOf(var2);
             matchCache.clear();
          }
 
-         return !en ? false : matchCache.computeIfAbsent(requiredState, st -> {
-            for (String s : patterns) {
-               if (PinYinSearchUtils.matchName(s, st)) {
+         return !var1 ? false : matchCache.computeIfAbsent(var0, var0x -> {
+            for (String var2x : patterns) {
+               if (PinYinSearchUtils.matchName(var2x, var0x)) {
                   return true;
                }
             }

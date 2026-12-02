@@ -14,24 +14,25 @@ import me.aleksilassila.litematica.printer.utils.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.PacketUtils;
 import me.aleksilassila.litematica.printer.utils.PlayerUtils;
-import net.minecraft.world.entity.player.Input;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.AnvilBlock;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
-import net.minecraft.util.Mth;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,7 +40,7 @@ public class ActionManager {
    public static final ActionManager INSTANCE = new ActionManager();
    private static final float LOOK_SETTLED_EPSILON_DEGREES = 1.0F;
    private static final double STALE_WAIT_MOVE_DISTANCE_SQR = 0.5625;
-   private static final long PRINT_SIGN_EDIT_ARM_TIMEOUT_NANOS = 30000000000L;
+   private static final long PRINT_SIGN_EDIT_ARM_TIMEOUT_NANOS = 5000000000L;
    private static final long PRINT_SIGN_EDIT_RESPONSE_TIMEOUT_NANOS = 5000000000L;
    private static final long PRINT_SIGN_EDIT_PRUNE_INTERVAL_NANOS = 1000000000L;
    private static final long TASK_ANVIL_SCREEN_RESPONSE_TIMEOUT_NANOS = 5000000000L;
@@ -70,118 +71,106 @@ public class ActionManager {
    private final Map<Item, Integer> reservePendingConsumed = new HashMap<>();
    private final Map<Item, Integer> reserveLastSeenCount = new HashMap<>();
    private final Map<Item, Long> reservePendingLastMoveTick = new HashMap<>();
-   /** 本次交互前手里物品的快照：消耗归属要用它，不能用交互后读到的（最后一份用完会变成空气） */
    @Nullable
    private Item reservedItem;
-   /** 未确认的"空中放置"点击：pos -> 点击时客户端看到的状态 + 点击时刻 */
    private final Map<Long, ActionManager.UnconfirmedInAirClick> unconfirmedInAirClicks = new HashMap<>();
 
    private ActionManager() {
    }
 
-   public boolean queueClick(@NotNull BlockPos target, @NotNull Direction side, @NotNull Vec3 hitModifier, boolean useShift) {
-      return this.queueClick(target, side, hitModifier, useShift, 1);
+   public boolean queueClick(@NotNull BlockPos var1, @NotNull Direction var2, @NotNull Vec3 var3, boolean var4) {
+      return this.queueClick(var1, var2, var3, var4, 1);
    }
 
-   public boolean queueClick(@NotNull BlockPos target, @NotNull Direction side, @NotNull Vec3 hitModifier, boolean useShift, int clickRepeatCount) {
-      return this.queueClick(target, side, hitModifier, useShift, clickRepeatCount, null);
+   public boolean queueClick(@NotNull BlockPos var1, @NotNull Direction var2, @NotNull Vec3 var3, boolean var4, int var5) {
+      return this.queueClick(var1, var2, var3, var4, var5, null);
+   }
+
+   public boolean queueClick(@NotNull BlockPos var1, @NotNull Direction var2, @NotNull Vec3 var3, boolean var4, int var5, @Nullable Item[] var6) {
+      return this.queueClick(var1, var2, var3, var4, var5, var6, ActionManager.ActionSource.GENERIC, false);
    }
 
    public boolean queueClick(
-      @NotNull BlockPos target,
-      @NotNull Direction side,
-      @NotNull Vec3 hitModifier,
-      boolean useShift,
-      int clickRepeatCount,
-      @Nullable Item[] expectedItems
+      @NotNull BlockPos var1,
+      @NotNull Direction var2,
+      @NotNull Vec3 var3,
+      boolean var4,
+      int var5,
+      @Nullable Item[] var6,
+      @NotNull ActionManager.ActionSource var7
    ) {
-      return this.queueClick(target, side, hitModifier, useShift, clickRepeatCount, expectedItems, ActionManager.ActionSource.GENERIC, false);
+      return this.queueClick(var1, var2, var3, var4, var5, var6, var7, false);
    }
 
    public boolean queueClick(
-      @NotNull BlockPos target,
-      @NotNull Direction side,
-      @NotNull Vec3 hitModifier,
-      boolean useShift,
-      int clickRepeatCount,
-      @Nullable Item[] expectedItems,
-      @NotNull ActionManager.ActionSource source
-   ) {
-      return this.queueClick(target, side, hitModifier, useShift, clickRepeatCount, expectedItems, source, false);
-   }
-
-   public boolean queueClick(
-      @NotNull BlockPos target,
-      @NotNull Direction side,
-      @NotNull Vec3 hitModifier,
-      boolean useShift,
-      int clickRepeatCount,
-      @Nullable Item[] expectedItems,
-      @NotNull ActionManager.ActionSource source,
-      boolean requireReplaceableTarget
+      @NotNull BlockPos var1,
+      @NotNull Direction var2,
+      @NotNull Vec3 var3,
+      boolean var4,
+      int var5,
+      @Nullable Item[] var6,
+      @NotNull ActionManager.ActionSource var7,
+      boolean var8
    ) {
       if (this.queuedClick != null) {
          return false;
       } else {
-         this.queuedClick = new QueuedClick(target, side, hitModifier, useShift, clickRepeatCount, source, requireReplaceableTarget);
-         this.queuedClick.expectItems(expectedItems);
+         this.queuedClick = new QueuedClick(var1, var2, var3, var4, var5, var7, var8);
+         this.queuedClick.expectItems(var6);
          return true;
       }
    }
 
-   public void useProtocolHitModifier(@NotNull Vec3 hitModifier) {
+   public void useProtocolHitModifier(@NotNull Vec3 var1) {
       if (this.queuedClick != null) {
-         this.queuedClick.useProtocolHit(hitModifier);
+         this.queuedClick.useProtocolHit(var1);
       }
    }
 
-   public boolean setQueueCompletionListener(@Nullable Consumer<ActionManager.SendResult> completionListener) {
+   public boolean setQueueCompletionListener(@Nullable Consumer<ActionManager.SendResult> var1) {
       if (this.queuedClick == null) {
          return false;
       } else {
-         this.queuedClick.onCompletion(completionListener);
+         this.queuedClick.onCompletion(var1);
          return true;
       }
    }
 
-   public boolean setExpectedStackPredicate(@Nullable Predicate<ItemStack> expectedStackPredicate) {
+   public boolean setExpectedStackPredicate(@Nullable Predicate<ItemStack> var1) {
       if (this.queuedClick == null) {
          return false;
       } else {
-         this.queuedClick.expectStack(expectedStackPredicate);
+         this.queuedClick.expectStack(var1);
          return true;
       }
    }
 
-   public void setQueuedDirectionalPlacement(boolean directional) {
-      this.queuedDirectionalPlacement = directional;
+   public void setQueuedDirectionalPlacement(boolean var1) {
+      this.queuedDirectionalPlacement = var1;
    }
 
-   public ActionManager.SendResult sendQueue(@Nullable LocalPlayer player) {
-      QueuedClick click = this.queuedClick;
-      if (click == null) {
+   public ActionManager.SendResult sendQueue(@Nullable LocalPlayer var1) {
+      QueuedClick var2 = this.queuedClick;
+      if (var2 == null) {
          return ActionManager.SendResult.NO_QUEUED_ACTION;
       } else {
          if (this.useProtocol && this.hitModifier != null) {
-            click.useProtocolHit(this.hitModifier);
+            var2.useProtocolHit(this.hitModifier);
          }
 
-         if (player == null) {
-            return this.finish(click, ActionManager.SendResult.NO_PLAYER);
-         } else if (this.shouldDropStaleQueuedClick(player, click)) {
-            return this.finish(click, ActionManager.SendResult.STALE_POSITION);
-         } else if (!click.contextValid()) {
-            // 等待转向期间世界/目标格位/相邻格位变了：按旧面发会点错，整次作废（调用方会重新排队）
-            return this.finish(click, ActionManager.SendResult.STALE_POSITION);
+         if (var1 == null) {
+            return this.finish(var2, ActionManager.SendResult.NO_PLAYER);
+         } else if (this.shouldDropStaleQueuedClick(var1, var2)) {
+            return this.finish(var2, ActionManager.SendResult.STALE_POSITION);
+         } else if (!var2.contextValid()) {
+            return this.finish(var2, ActionManager.SendResult.STALE_POSITION);
          } else {
-            // 不能用 needWaitModifyLook 做门限：等待转向期间朝向可能已被别的移动包覆盖，
-            // 恢复发送时必须无条件先补发一次朝向包，否则服务端看到的是旧朝向
             if (this.look != null && this.shouldSendQueuedLook(this.look)) {
-               PacketUtils.sendLookPacket(player, this.look);
+               PacketUtils.sendLookPacket(var1, this.look);
                this.recordQueuedLook(this.look);
             }
 
-            if (this.shouldWaitForServerLook(player, click)) {
+            if (this.shouldWaitForServerLook(var1, var2)) {
                this.needWaitModifyLook = true;
                return ActionManager.SendResult.WAITING_FOR_LOOK;
             } else {
@@ -189,105 +178,89 @@ public class ActionManager {
                   this.needWaitModifyLook = false;
                }
 
-               // 这次放置用哪只手：主手没有需要的物品、而副手有 → 直接用副手放（副手拿的建材放不出来的修复）
-               InteractionHand useHand = InventoryUtils.placementHand(player, click.expectedItems, click.expectedStackPredicate);
-               if (!isHoldingExpectedItem(player, click, useHand)) {
-                  return this.finish(click, ActionManager.SendResult.HELD_ITEM_CHANGED);
+               InteractionHand var3 = InventoryUtils.placementHand(var1, var2.expectedItems, var2.expectedStackPredicate);
+               if (!isHoldingExpectedItem(var1, var2, var3)) {
+                  return this.finish(var2, ActionManager.SendResult.HELD_ITEM_CHANGED);
                } else {
-                  int reserveAllowance = this.getReserveAllowance(player, click, useHand);
-                  if (reserveAllowance <= 0) {
-                     return this.finish(click, ActionManager.SendResult.RESERVE_LIMIT);
-                  } else if (click.requireReplaceableTarget
+                  int var4 = this.getReserveAllowance(var1, var2, var3);
+                  if (var4 <= 0) {
+                     return this.finish(var2, ActionManager.SendResult.RESERVE_LIMIT);
+                  } else if (var2.requireReplaceableTarget
                      && Reference.MINECRAFT.level != null
-                     && !BlockUtils.isReplaceable(Reference.MINECRAFT.level.getBlockState(click.target))) {
-                     return this.finish(click, ActionManager.SendResult.INTERACTION_REJECTED);
+                     && !BlockUtils.isReplaceable(Reference.MINECRAFT.level.getBlockState(var2.target))) {
+                     return this.finish(var2, ActionManager.SendResult.INTERACTION_REJECTED);
                   } else {
-                     Direction direction;
+                     Direction var5;
                      if (this.look == null) {
-                        direction = click.side;
+                        var5 = var2.side;
                      } else {
-                        direction = BlockUtils.getHorizontalDirection(this.look.yaw());
+                        var5 = BlockUtils.getHorizontalDirection(this.look.yaw());
                      }
 
-                     Vec3 hitVec;
-                     if (!click.useProtocol) {
-                        Vec3 targetCenter = Vec3.atCenterOf(click.target);
-                        Vec3 sideOffset = Vec3.atLowerCornerOf(BlockUtils.getVector(click.side)).scale(0.5);
-                        // 注意单位：Direction.toYRot() 返回「度」，Vec3.yRot() 要「弧度」，必须先换算
-                        Vec3 rotatedHitModifier = click.hitModifier
-                           .yRot(((direction.toYRot() + 90.0F) % 360.0F) * 0.017453292f)
-                           .scale(0.5);
-                        hitVec = targetCenter.add(sideOffset).add(rotatedHitModifier);
-                        // ★ 命中点计算与原版 EMT 完全一致（中心+面×0.5+旋转修饰），不要做任何投影/修正：
-                        //   2026-10-10 曾加过"骑乘时投影回非完整方块轮廓"，但 shape.clip 会返回射线进入面
-                        //   （下半砖底面放拉杆 → 命中点被搬到顶面 → 服务端拒绝），兜底还会把面上的点压进方块
-                        //   —— 用户实测 EMT 无此问题、新逻辑反而打不出（dt261011c 回退）。
+                     Vec3 var6;
+                     if (!var2.useProtocol) {
+                        Vec3 var7 = Vec3.atCenterOf(var2.target);
+                        Vec3 var8 = Vec3.atLowerCornerOf(BlockUtils.getVector(var2.side)).scale(0.5);
+                        Vec3 var9 = var2.hitModifier.yRot((var5.toYRot() + 90.0F) % 360.0F * (float) (Math.PI / 180.0)).scale(0.5);
+                        var6 = var7.add(var8).add(var9);
                      } else {
-                        hitVec = click.hitModifier;
+                        var6 = var2.hitModifier;
                      }
 
-                     boolean wasSneak = player.isShiftKeyDown();
-                     if (click.useShift && !wasSneak) {
-                        this.setShift(player, true);
-                     } else if (!click.useShift && wasSneak) {
-                        this.setShift(player, false);
+                     boolean var21 = var1.isShiftKeyDown();
+                     if (var2.useShift && !var21) {
+                        this.setShift(var1, true);
+                     } else if (!var2.useShift && var21) {
+                        this.setShift(var1, false);
                      }
 
-                     if (Reference.MINECRAFT.gameMode instanceof MultiPlayerGameModeExtension gameModeExtension) {
-                        boolean var21 = false;
+                     if (Reference.MINECRAFT.gameMode instanceof MultiPlayerGameModeExtension var22) {
+                        boolean var24 = false;
                         this.printerInteractionActive = true;
-                        this.easyPlaceProtocolActive = click.useProtocol;
-                        this.activeSource = click.source;
+                        this.easyPlaceProtocolActive = var2.useProtocol;
+                        this.activeSource = var2.source;
 
                         try {
-                           BlockHitResult blockHitResult = new BlockHitResult(hitVec, click.side, click.target, false);
-                           boolean localPrediction = !Configs.Print.PRINT_USE_PACKET.getBooleanValue();
+                           BlockHitResult var10 = new BlockHitResult(var6, var2.side, var2.target, false);
+                           boolean var11 = !Configs.Print.PRINT_USE_PACKET.getBooleanValue();
 
-                           for (int i = 0; i < click.repeatCount; i++) {
-                              int allowance = this.getReserveAllowance(player, click, useHand);
-                              if (allowance <= 0) {
+                           for (int var12 = 0; var12 < var2.repeatCount; var12++) {
+                              int var13 = this.getReserveAllowance(var1, var2, var3);
+                              if (var13 <= 0) {
                                  break;
                               }
 
-                              boolean interactionAccepted = useItemOnWithLook(
-                                    gameModeExtension, localPrediction, useHand, blockHitResult, player, this.look
-                                 )
-                                 != InteractionResult.FAIL;
-                              var21 |= interactionAccepted;
-                              if (interactionAccepted) {
-                                 this.armTaskAnvilScreenSuppression(click);
+                              boolean var14 = useItemOnWithLook(var22, var11, var3, var10, var1, this.look) != InteractionResult.FAIL;
+                              var24 |= var14;
+                              if (var14) {
+                                 this.armTaskAnvilScreenSuppression(var2);
+                                 this.armPrintSignEditIfNeeded(var2);
                               }
 
-                              if (interactionAccepted && allowance != Integer.MAX_VALUE) {
-                                 // 用交互「前」记下的物品：最后一份用完后再读手里会变成空气/换槽，消耗就记错了
-                                 Item consumedItem = this.reservedItem != null
-                                    ? this.reservedItem
-                                    : player.getItemInHand(useHand).getItem();
-                                 this.reservePendingConsumed.merge(consumedItem, 1, Integer::sum);
-                                 this.reservePendingLastMoveTick
-                                    .put(consumedItem, Reference.MINECRAFT.level == null ? 0L : Reference.MINECRAFT.level.getGameTime());
+                              if (var14 && var13 != Integer.MAX_VALUE) {
+                                 Item var15 = this.reservedItem != null ? this.reservedItem : var1.getItemInHand(var3).getItem();
+                                 this.reservePendingConsumed.merge(var15, 1, Integer::sum);
+                                 this.reservePendingLastMoveTick.put(var15, Reference.MINECRAFT.level == null ? 0L : Reference.MINECRAFT.level.getGameTime());
                               }
                            }
-                        } catch (RuntimeException e) {
-                           // 交互抛异常：队列必须清掉，否则下一 tick 会把同一次点击再发一遍；
-                           // 玩家状态（潜行/标志位）仍由 finally 统一恢复
+                        } catch (RuntimeException var19) {
                            this.clearQueue();
-                           throw e;
+                           throw var19;
                         } finally {
                            this.printerInteractionActive = false;
                            this.easyPlaceProtocolActive = false;
                            this.activeSource = ActionManager.ActionSource.GENERIC;
-                           this.restoreShift(player, click, wasSneak);
+                           this.restoreShift(var1, var2, var21);
                         }
 
-                        if (var21 && click.requireReplaceableTarget) {
-                           this.recordUnconfirmedInAirClick(click.target);
+                        if (var24 && var2.requireReplaceableTarget) {
+                           this.recordUnconfirmedInAirClick(var2.target);
                         }
 
-                        return this.finish(click, var21 ? ActionManager.SendResult.SENT : ActionManager.SendResult.INTERACTION_REJECTED);
+                        return this.finish(var2, var24 ? ActionManager.SendResult.SENT : ActionManager.SendResult.INTERACTION_REJECTED);
                      } else {
-                        this.restoreShift(player, click, wasSneak);
-                        return this.finish(click, ActionManager.SendResult.NO_GAME_MODE);
+                        this.restoreShift(var1, var2, var21);
+                        return this.finish(var2, ActionManager.SendResult.NO_GAME_MODE);
                      }
                   }
                }
@@ -296,13 +269,22 @@ public class ActionManager {
       }
    }
 
-   private void armTaskAnvilScreenSuppression(QueuedClick click) {
+   private void armTaskAnvilScreenSuppression(QueuedClick var1) {
       if (!this.hasManualAnvilScreenAllowance()
-         && (click.source == ActionManager.ActionSource.PRINT || click.source == ActionManager.ActionSource.FILL)
+         && (var1.source == ActionManager.ActionSource.PRINT || var1.source == ActionManager.ActionSource.FILL)
          && Reference.MINECRAFT.level != null
-         && Reference.MINECRAFT.level.getBlockState(click.target).getBlock() instanceof AnvilBlock) {
+         && Reference.MINECRAFT.level.getBlockState(var1.target).getBlock() instanceof AnvilBlock) {
          this.pendingTaskAnvilScreens = Math.min(64, this.pendingTaskAnvilScreens + 1);
          this.taskAnvilScreenSuppressionDeadlineNanos = System.nanoTime() + 5000000000L;
+      }
+   }
+
+   private void armPrintSignEditIfNeeded(QueuedClick var1) {
+      if (var1.source == ActionManager.ActionSource.PRINT || var1.source == ActionManager.ActionSource.FILL) {
+         ClientLevel var2 = Reference.MINECRAFT.level;
+         if (var2 != null && var2.getBlockEntity(var1.target) instanceof SignBlockEntity) {
+            this.armPrintSignEdit(var1.target);
+         }
       }
    }
 
@@ -352,73 +334,68 @@ public class ActionManager {
       }
    }
 
-   private int getReserveAllowance(LocalPlayer player, QueuedClick click, InteractionHand hand) {
-      // 每一轮（含重复点击的每一轮）都重检手持物：中途用完/换槽就应当停下，不能拿别的物品接着点
-      if (!isHoldingExpectedItem(player, click, hand)) {
+   private int getReserveAllowance(LocalPlayer var1, QueuedClick var2, InteractionHand var3) {
+      if (!isHoldingExpectedItem(var1, var2, var3)) {
          this.reservedItem = null;
          return 0;
-      }
-
-      ItemStack heldSnapshot = player.getItemInHand(hand);
-      this.reservedItem = heldSnapshot.isEmpty() ? null : heldSnapshot.getItem();
-      if (click.source == ActionManager.ActionSource.PRINT && Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue()) {
-         ItemStack held = heldSnapshot;
-         int reserveCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
-         if (reserveCount >= 0 && !PlayerUtils.getAbilities(player).instabuild && !held.isEmpty() && !held.isDamageableItem()) {
-            Predicate<ItemStack> predicate = click.expectedStackPredicate != null
-               ? click.expectedStackPredicate
-               : candidate -> candidate.is(held.getItem());
-            Item item = held.getItem();
-            // 用副手放置时，副手那一份也要算进"可用材料"里
-            int count = InventoryUtils.countMatchingAvailable(player, predicate, hand == InteractionHand.OFF_HAND);
-            int lastSeen = this.reserveLastSeenCount.getOrDefault(item, count);
-            int pending = this.reservePendingConsumed.getOrDefault(item, 0);
-            long changeTick = this.reservePendingLastMoveTick.getOrDefault(item, Long.MIN_VALUE);
-            if (count > lastSeen) {
-               pending = 0;
-            } else if (count < lastSeen) {
-               pending = Math.max(0, pending - (lastSeen - count));
-            }
-
-            if (pending > 0 && changeTick != Long.MIN_VALUE) {
-               long tick = Reference.MINECRAFT.level == null ? 0L : Reference.MINECRAFT.level.getGameTime();
-               if (tick - changeTick > 20L) {
-                  pending = 0;
+      } else {
+         ItemStack var4 = var1.getItemInHand(var3);
+         this.reservedItem = var4.isEmpty() ? null : var4.getItem();
+         if (var2.source == ActionManager.ActionSource.PRINT && Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue()) {
+            int var6 = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+            if (var6 >= 0 && !PlayerUtils.getAbilities(var1).instabuild && !var4.isEmpty() && !var4.isDamageableItem()) {
+               Predicate<ItemStack> var7 = var2.expectedStackPredicate != null ? var2.expectedStackPredicate : var1x -> var1x.is(var4.getItem());
+               Item var8 = var4.getItem();
+               int var9 = InventoryUtils.countMatchingAvailable(var1, var7, var3 == InteractionHand.OFF_HAND);
+               int var10 = this.reserveLastSeenCount.getOrDefault(var8, var9);
+               int var11 = this.reservePendingConsumed.getOrDefault(var8, 0);
+               long var12 = this.reservePendingLastMoveTick.getOrDefault(var8, Long.MIN_VALUE);
+               if (var9 > var10) {
+                  var11 = 0;
+               } else if (var9 < var10) {
+                  var11 = Math.max(0, var11 - (var10 - var9));
                }
-            }
 
-            this.reservePendingConsumed.put(item, pending);
-            if (pending == 0) {
-               this.reservePendingLastMoveTick.remove(item);
-            }
+               if (var11 > 0 && var12 != Long.MIN_VALUE) {
+                  long var14 = Reference.MINECRAFT.level == null ? 0L : Reference.MINECRAFT.level.getGameTime();
+                  if (var14 - var12 > 20L) {
+                     var11 = 0;
+                  }
+               }
 
-            this.reserveLastSeenCount.put(item, count);
-            return Math.max(0, count - reserveCount - pending);
+               this.reservePendingConsumed.put(var8, var11);
+               if (var11 == 0) {
+                  this.reservePendingLastMoveTick.remove(var8);
+               }
+
+               this.reserveLastSeenCount.put(var8, var9);
+               return Math.max(0, var9 - var6 - var11);
+            } else {
+               return Integer.MAX_VALUE;
+            }
          } else {
             return Integer.MAX_VALUE;
          }
-      } else {
-         return Integer.MAX_VALUE;
       }
    }
 
-   private void restoreShift(LocalPlayer player, QueuedClick click, boolean wasSneak) {
-      if (click.useShift && !wasSneak) {
-         this.setShift(player, false);
-      } else if (!click.useShift && wasSneak) {
-         this.setShift(player, true);
+   private void restoreShift(LocalPlayer var1, QueuedClick var2, boolean var3) {
+      if (var2.useShift && !var3) {
+         this.setShift(var1, false);
+      } else if (!var2.useShift && var3) {
+         this.setShift(var1, true);
       }
    }
 
-   private ActionManager.SendResult finish(QueuedClick click, ActionManager.SendResult result) {
-      this.recordSent(click, result);
-      Consumer<ActionManager.SendResult> completionListener = click.completionListener;
+   private ActionManager.SendResult finish(QueuedClick var1, ActionManager.SendResult var2) {
+      this.recordSent(var1, var2);
+      Consumer var3 = var1.completionListener;
       this.clearQueue();
-      if (completionListener != null) {
-         completionListener.accept(result);
+      if (var3 != null) {
+         var3.accept(var2);
       }
 
-      return result;
+      return var2;
    }
 
    public boolean isPrinterInteractionActive() {
@@ -433,142 +410,128 @@ public class ActionManager {
       return this.printerInteractionActive && this.activeSource == ActionManager.ActionSource.PRINT && this.easyPlaceProtocolActive;
    }
 
-   /**
-    * 该格位现在能不能安全地走"空中放置"（直接点击目标格位本身）。
-    *
-    * 发包放置（placeUsePacket）不做客户端预测：点击发出后客户端世界要等服务器回包才更新，
-    * 这段窗口里如果对同一格位再点一次，服务端看到的是"目标格位已被占用"，会把方块放到
-    * 点击面相邻的那一格（默认朝上）——于是投影区域之外会莫名其妙多出一个方块。
-    * 因此只要该格位存在"未确认的空中点击"（客户端看到的状态没变、且没有超时），
-    * 就返回 false，让调用方改走安全的邻格点击路径（那条路径的落点恒为目标格位，不会外溢）。
-    */
-   public boolean canUseInAirPlacement(BlockPos pos) {
+   public boolean canUseInAirPlacement(BlockPos var1) {
       if (this.unconfirmedInAirClicks.isEmpty()) {
          return true;
       } else {
-         ClientLevel level = Reference.MINECRAFT.level;
-         long tick = level == null ? Long.MIN_VALUE : level.getGameTime();
-         if (tick != Long.MIN_VALUE) {
-            this.pruneUnconfirmedInAirClicks(tick);
+         ClientLevel var2 = Reference.MINECRAFT.level;
+         long var3 = var2 == null ? Long.MIN_VALUE : var2.getGameTime();
+         if (var3 != Long.MIN_VALUE) {
+            this.pruneUnconfirmedInAirClicks(var3);
          }
 
-         long key = pos.asLong();
-         ActionManager.UnconfirmedInAirClick pending = this.unconfirmedInAirClicks.get(key);
-         if (pending == null || level == null) {
-            return true;
-         } else {
-            BlockState current = level.getBlockState(pos);
-            if (current != pending.stateAtClick || tick - pending.tick > 40L) {
-               this.unconfirmedInAirClicks.remove(key);
-               return true;
-            } else {
+         long var5 = var1.asLong();
+         ActionManager.UnconfirmedInAirClick var7 = this.unconfirmedInAirClicks.get(var5);
+         if (var7 != null && var2 != null) {
+            BlockState var8 = var2.getBlockState(var1);
+            if (var8 == var7.stateAtClick && var3 - var7.tick <= 40L) {
                return false;
+            } else {
+               this.unconfirmedInAirClicks.remove(var5);
+               return true;
             }
+         } else {
+            return true;
          }
       }
    }
 
-   /** 记录一次已发出的"空中放置"点击：等到该格位的世界状态变化（或超时）之前不再重复空中点击 */
-   private void recordUnconfirmedInAirClick(BlockPos pos) {
-      ClientLevel level = Reference.MINECRAFT.level;
-      if (level != null) {
-         this.unconfirmedInAirClicks
-            .put(pos.asLong(), new ActionManager.UnconfirmedInAirClick(level.getBlockState(pos), level.getGameTime()));
+   private void recordUnconfirmedInAirClick(BlockPos var1) {
+      ClientLevel var2 = Reference.MINECRAFT.level;
+      if (var2 != null) {
+         this.unconfirmedInAirClicks.put(var1.asLong(), new ActionManager.UnconfirmedInAirClick(var2.getBlockState(var1), var2.getGameTime()));
       }
    }
 
-   /** 清理超时的未确认记录，避免长期积累（只在记录较多时扫描） */
-   private void pruneUnconfirmedInAirClicks(long tick) {
+   private void pruneUnconfirmedInAirClicks(long var1) {
       if (this.unconfirmedInAirClicks.size() > 64) {
-         this.unconfirmedInAirClicks.entrySet().removeIf(entry -> tick - entry.getValue().tick > 40L);
+         this.unconfirmedInAirClicks.entrySet().removeIf(var2 -> var1 - var2.getValue().tick > 40L);
       }
    }
 
-   public void armPrintSignEdit(BlockPos blockPos) {
-      long now = System.nanoTime();
-      this.pruneExpiredPrintSignEdits(now);
-      this.pendingPrintSignEdits.put(blockPos.asLong(), now + 30000000000L);
+   public void armPrintSignEdit(BlockPos var1) {
+      long var2 = System.nanoTime();
+      this.pruneExpiredPrintSignEdits(var2);
+      this.pendingPrintSignEdits.put(var1.asLong(), var2 + 5000000000L);
    }
 
-   public void confirmPrintSignEditSent(BlockPos blockPos) {
-      this.pendingPrintSignEdits.replace(blockPos.asLong(), System.nanoTime() + 5000000000L);
+   public void confirmPrintSignEditSent(BlockPos var1) {
+      this.pendingPrintSignEdits.replace(var1.asLong(), System.nanoTime() + 5000000000L);
    }
 
-   public void cancelPrintSignEdit(BlockPos blockPos) {
-      this.pendingPrintSignEdits.remove(blockPos.asLong());
+   public void cancelPrintSignEdit(BlockPos var1) {
+      this.pendingPrintSignEdits.remove(var1.asLong());
    }
 
-   public boolean consumePrintSignEdit(BlockPos blockPos) {
-      long now = System.nanoTime();
-      Long deadline = this.pendingPrintSignEdits.remove(blockPos.asLong());
-      return deadline != null && deadline >= now;
+   public boolean consumePrintSignEdit(BlockPos var1) {
+      long var2 = System.nanoTime();
+      Long var4 = this.pendingPrintSignEdits.remove(var1.asLong());
+      return var4 != null && var4 >= var2;
    }
 
-   private void pruneExpiredPrintSignEdits(long now) {
-      if (now >= this.nextPrintSignEditPruneNanos) {
-         this.nextPrintSignEditPruneNanos = now + 1000000000L;
-         this.pendingPrintSignEdits.entrySet().removeIf(entry -> entry.getValue() < now);
+   private void pruneExpiredPrintSignEdits(long var1) {
+      if (var1 >= this.nextPrintSignEditPruneNanos) {
+         this.nextPrintSignEditPruneNanos = var1 + 1000000000L;
+         this.pendingPrintSignEdits.entrySet().removeIf(var2 -> var2.getValue() < var1);
       }
    }
 
-   public void setShift(LocalPlayer player, boolean shift) {
-      Input input = new Input(
-         player.input.keyPresses.forward(),
-         player.input.keyPresses.backward(),
-         player.input.keyPresses.left(),
-         player.input.keyPresses.right(),
-         player.input.keyPresses.jump(),
-         shift,
-         player.input.keyPresses.sprint()
+   public void setShift(LocalPlayer var1, boolean var2) {
+      Input var3 = new Input(
+         var1.input.keyPresses.forward(),
+         var1.input.keyPresses.backward(),
+         var1.input.keyPresses.left(),
+         var1.input.keyPresses.right(),
+         var1.input.keyPresses.jump(),
+         var2,
+         var1.input.keyPresses.sprint()
       );
-      ServerboundPlayerInputPacket packet = new ServerboundPlayerInputPacket(input);
-      player.setShiftKeyDown(shift);
-      PacketUtils.sendPacket(packet);
+      ServerboundPlayerInputPacket var4 = new ServerboundPlayerInputPacket(var3);
+      var1.setShiftKeyDown(var2);
+      PacketUtils.sendPacket(var4);
    }
 
-   public void setWaitForHorizontalLook(boolean waitForHorizontalLook) {
-      this.waitForHorizontalLook = waitForHorizontalLook;
+   public void setWaitForHorizontalLook(boolean var1) {
+      this.waitForHorizontalLook = var1;
    }
 
-   public void setNeedWaitModifyLookFromAction(boolean actionRequiresWaitModifyLook) {
-      this.actionRequiresWaitModifyLook = actionRequiresWaitModifyLook;
+   public void setNeedWaitModifyLookFromAction(boolean var1) {
+      this.actionRequiresWaitModifyLook = var1;
    }
 
-   private boolean shouldWaitForServerLook(LocalPlayer player, QueuedClick click) {
+   private boolean shouldWaitForServerLook(LocalPlayer var1, QueuedClick var2) {
       if (Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.queuedDirectionalPlacement) {
          return false;
-      } else if ((this.waitForHorizontalLook || this.actionRequiresWaitModifyLook) && !click.useProtocol && !this.needWaitModifyLook && this.look != null) {
-         Direction lookDirection = BlockUtils.orderedByNearest(this.look.yaw(), this.look.pitch())[0];
-         return lookDirection.getAxis().isHorizontal() && !isPlayerLookSettled(player, this.look);
+      } else if ((this.waitForHorizontalLook || this.actionRequiresWaitModifyLook) && !var2.useProtocol && !this.needWaitModifyLook && this.look != null) {
+         Direction var3 = BlockUtils.orderedByNearest(this.look.yaw(), this.look.pitch())[0];
+         return var3.getAxis().isHorizontal() && !isPlayerLookSettled(var1, this.look);
       } else {
          return false;
       }
    }
 
-   private boolean shouldDropStaleQueuedClick(LocalPlayer player, QueuedClick click) {
-      if (this.needWaitModifyLook && click.queuedPlayerPosition != null) {
-         double speed = player.getDeltaMovement().length() * 20.0;
-         double staleDistance = Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.queuedDirectionalPlacement && speed > 14.0
+   private boolean shouldDropStaleQueuedClick(LocalPlayer var1, QueuedClick var2) {
+      if (this.needWaitModifyLook && var2.queuedPlayerPosition != null) {
+         double var3 = var1.getDeltaMovement().length() * 20.0;
+         double var5 = Configs.Print.PRINT_FAST_DIRECTIONAL_PLACEMENT.getBooleanValue() && this.queuedDirectionalPlacement && var3 > 14.0
             ? 2.0
             : Math.sqrt(0.5625);
-         long currentTick = Reference.MINECRAFT.level == null ? Long.MIN_VALUE : Reference.MINECRAFT.level.getGameTime();
-         return currentTick != Long.MIN_VALUE && currentTick > click.queuedTick
-            ? player.position().distanceToSqr(click.queuedPlayerPosition) > staleDistance * staleDistance
-            : false;
+         long var7 = Reference.MINECRAFT.level == null ? Long.MIN_VALUE : Reference.MINECRAFT.level.getGameTime();
+         return var7 != Long.MIN_VALUE && var7 > var2.queuedTick ? var1.position().distanceToSqr(var2.queuedPlayerPosition) > var5 * var5 : false;
       } else {
          return false;
       }
    }
 
-   private static boolean isHoldingExpectedItem(LocalPlayer player, QueuedClick click, InteractionHand hand) {
-      ItemStack held = player.getItemInHand(hand);
-      if (click.expectedStackPredicate != null && !click.expectedStackPredicate.test(held)) {
+   private static boolean isHoldingExpectedItem(LocalPlayer var0, QueuedClick var1, InteractionHand var2) {
+      ItemStack var3 = var0.getItemInHand(var2);
+      if (var1.expectedStackPredicate != null && !var1.expectedStackPredicate.test(var3)) {
          return false;
-      } else if (click.expectedItems != null && click.expectedItems.length != 0) {
-         Item heldItem = held.getItem();
+      } else if (var1.expectedItems != null && var1.expectedItems.length != 0) {
+         Item var4 = var3.getItem();
 
-         for (Item expectedItem : click.expectedItems) {
-            if (heldItem.equals(expectedItem)) {
+         for (Item var8 : var1.expectedItems) {
+            if (var4.equals(var8)) {
                return true;
             }
          }
@@ -579,31 +542,22 @@ public class ActionManager {
       }
    }
 
-   private static boolean isPlayerLookSettled(LocalPlayer player, PlayerLook look) {
-      return Math.abs(Mth.wrapDegrees(player.getYRot() - look.yaw())) <= 1.0F && Math.abs(player.getXRot() - look.pitch()) <= 1.0F;
+   private static boolean isPlayerLookSettled(LocalPlayer var0, PlayerLook var1) {
+      return Math.abs(Mth.wrapDegrees(var0.getYRot() - var1.yaw())) <= 1.0F && Math.abs(var0.getXRot() - var1.pitch()) <= 1.0F;
    }
 
-   /**
-    * 同一 tick 内只发一次「相同朝向」的朝向包；跨 tick 仍然无条件重发。
-    * <p>
-    * 跨 tick 不能去重（fix1 的教训）：等待转向期间朝向可能已被别的移动包覆盖，恢复发送时必须补发，
-    * 否则服务端看到的朝向与点击面不符。
-    * 同一 tick 可以去重：一个 tick 内玩家自己的移动包至多一个，之后发的朝向包不会被覆盖；
-    * 填充模式一 tick 能连放几十个同朝向的方块，逐格重发只是把带宽与服务端负载放大几十倍
-    * （服务端处理不过来就表现为「方块一顿一顿地冒出来」）。
-    */
-   private boolean shouldSendQueuedLook(PlayerLook look) {
-      long tick = Reference.MINECRAFT.level == null ? Long.MIN_VALUE : Reference.MINECRAFT.level.getGameTime();
-      return tick == Long.MIN_VALUE
-         || tick != this.lastQueuedLookTick
-         || Math.abs(look.yaw() - this.lastQueuedLookYaw) > 1.0E-4F
-         || Math.abs(look.pitch() - this.lastQueuedLookPitch) > 1.0E-4F;
+   private boolean shouldSendQueuedLook(PlayerLook var1) {
+      long var2 = Reference.MINECRAFT.level == null ? Long.MIN_VALUE : Reference.MINECRAFT.level.getGameTime();
+      return var2 == Long.MIN_VALUE
+         || var2 != this.lastQueuedLookTick
+         || Math.abs(var1.yaw() - this.lastQueuedLookYaw) > 1.0E-4F
+         || Math.abs(var1.pitch() - this.lastQueuedLookPitch) > 1.0E-4F;
    }
 
-   private void recordQueuedLook(PlayerLook look) {
+   private void recordQueuedLook(PlayerLook var1) {
       this.lastQueuedLookTick = Reference.MINECRAFT.level == null ? Long.MIN_VALUE : Reference.MINECRAFT.level.getGameTime();
-      this.lastQueuedLookYaw = look.yaw();
-      this.lastQueuedLookPitch = look.pitch();
+      this.lastQueuedLookYaw = var1.yaw();
+      this.lastQueuedLookPitch = var1.pitch();
    }
 
    public void clearQueue() {
@@ -627,7 +581,6 @@ public class ActionManager {
       this.nextPrintSignEditPruneNanos = 0L;
       this.clearTaskAnvilScreenSuppressions();
       this.manualAnvilScreenAllowanceDeadlineNanos = 0L;
-      // 换世界/重连：保留量与消耗归属、朝向缓存全部作废，否则会按旧会话的数据继续算
       this.reservePendingConsumed.clear();
       this.reserveLastSeenCount.clear();
       this.reservePendingLastMoveTick.clear();
@@ -635,101 +588,66 @@ public class ActionManager {
       this.lastQueuedLookTick = Long.MIN_VALUE;
       this.lastQueuedLookYaw = 0.0F;
       this.lastQueuedLookPitch = 0.0F;
-      // 换世界/重连：上一局登记过的「已发送未确认」坐标全部作废
       PlacementPending.reset();
    }
 
-   /**
-    * 普通（非包模式）放置是本机预测，原版 {@code useItemOn} 会用玩家当前的 yaw/pitch 决定
-    * 楼梯/半砖等方块的朝向与上下半区，而打印机是"先转向再点击"，预测就会和服务的观感不一致。
-    * 这里在调用期间临时改成打印机的朝向，调用结束（含异常）立刻恢复原值；
-    * 包模式发送的是纯服务端交互，不需要也不应该改本地视角。
-    */
    private static InteractionResult useItemOnWithLook(
-      MultiPlayerGameModeExtension gameMode,
-      boolean localPrediction,
-      InteractionHand hand,
-      BlockHitResult hitResult,
-      LocalPlayer player,
-      @Nullable PlayerLook look
+      MultiPlayerGameModeExtension var0, boolean var1, InteractionHand var2, BlockHitResult var3, LocalPlayer var4, @Nullable PlayerLook var5
    ) {
-      if (!localPrediction || look == null) {
-         return gameMode.litematica_printer$useItemOn(localPrediction, hand, hitResult);
-      }
+      if (var1 && var5 != null) {
+         float var6 = var4.getYRot();
+         float var7 = var4.getXRot();
 
-      float yaw = player.getYRot();
-      float pitch = player.getXRot();
+         InteractionResult var8;
+         try {
+            var4.setYRot(var5.yaw());
+            var4.setXRot(var5.pitch());
+            var8 = var0.litematica_printer$useItemOn(var1, var2, var3);
+         } finally {
+            var4.setYRot(var6);
+            var4.setXRot(var7);
+         }
 
-      try {
-         player.setYRot(look.yaw());
-         player.setXRot(look.pitch());
-         return gameMode.litematica_printer$useItemOn(localPrediction, hand, hitResult);
-      } finally {
-         player.setYRot(yaw);
-         player.setXRot(pitch);
+         return var8;
+      } else {
+         return var0.litematica_printer$useItemOn(var1, var2, var3);
       }
    }
 
-   /**
-    * 记下这次点击真正要改的坐标和发送前状态，供 {@link PlacementPending} 在发送成功后登记。
-    * 普通放置点的是目标格本身；工具/贴脸点击（{@link ClickAction}）点的是点击面相邻格，
-    * 只有半砖（要合成双半砖，实际改的还是目标格）例外。
-    */
-   public void trackPrint(BlockPos pos, Action action) {
-      QueuedClick click = this.queuedClick;
-      ClientLevel level = Reference.MINECRAFT.level;
-      if (click == null || level == null) {
-         return;
+   public void trackPrint(BlockPos var1, Action var2) {
+      QueuedClick var3 = this.queuedClick;
+      ClientLevel var4 = Reference.MINECRAFT.level;
+      if (var3 != null && var4 != null) {
+         if (!(var2 instanceof ClickAction) || var4.getBlockState(var1).getBlock() instanceof SlabBlock) {
+            var3.printPos = var1.immutable();
+            var3.printBefore = var4.getBlockState(var1);
+         }
       }
-
-      if (action instanceof ClickAction && !(level.getBlockState(pos).getBlock() instanceof SlabBlock)) {
-         return;
-      }
-
-      click.printPos = pos.immutable();
-      click.printBefore = level.getBlockState(pos);
    }
 
-   /** 只有真正发出的点击才登记；被拒绝/取消的不该挡住后续打印 */
-   private void recordSent(QueuedClick click, ActionManager.SendResult result) {
-      if (result != ActionManager.SendResult.SENT || click.printPos == null || click.printBefore == null) {
-         return;
+   private void recordSent(QueuedClick var1, ActionManager.SendResult var2) {
+      if (var2 == ActionManager.SendResult.SENT && var1.printPos != null && var1.printBefore != null) {
+         ClientLevel var3 = Reference.MINECRAFT.level;
+         if (var3 != null) {
+            PlacementPending.begin(var3, var1.printPos.asLong(), var1.printBefore, currentLatencyMs());
+         }
       }
-
-      ClientLevel level = Reference.MINECRAFT.level;
-      if (level == null) {
-         return;
-      }
-
-      PlacementPending.begin(level, click.printPos.asLong(), click.printBefore, currentLatencyMs());
    }
 
-   /** 客户端记录的服务器延迟（毫秒）；取不到返回 -1，由待确认表用保守的默认窗口 */
    private static int currentLatencyMs() {
-      ClientPacketListener connection = Reference.MINECRAFT.getConnection();
-      LocalPlayer player = Reference.MINECRAFT.player;
-      if (connection == null || player == null) {
+      ClientPacketListener var0 = Reference.MINECRAFT.getConnection();
+      LocalPlayer var1 = Reference.MINECRAFT.player;
+      if (var0 != null && var1 != null) {
+         PlayerInfo var2 = var0.getPlayerInfo(var1.getUUID());
+         return var2 == null ? -1 : var2.getLatency();
+      } else {
          return -1;
       }
-
-      PlayerInfo info = connection.getPlayerInfo(player.getUUID());
-      return info == null ? -1 : info.getLatency();
    }
 
    @Generated
-   public void setLook(@Nullable PlayerLook look) {
-      this.look = look;
-   }
-
-   /** 一次已经发出、但还没等到世界更新的"空中放置"点击 */
-   private static final class UnconfirmedInAirClick {
-      final BlockState stateAtClick;
-      final long tick;
-
-      UnconfirmedInAirClick(BlockState stateAtClick, long tick) {
-         this.stateAtClick = stateAtClick;
-         this.tick = tick;
-      }
+   public void setLook(@Nullable PlayerLook var1) {
+      this.look = var1;
    }
 
    public static enum ActionSource {
@@ -756,6 +674,16 @@ public class ActionManager {
 
       public boolean isWaiting() {
          return this == WAITING_FOR_LOOK;
+      }
+   }
+
+   private static final class UnconfirmedInAirClick {
+      final BlockState stateAtClick;
+      final long tick;
+
+      UnconfirmedInAirClick(BlockState var1, long var2) {
+         this.stateAtClick = var1;
+         this.tick = var2;
       }
    }
 }
