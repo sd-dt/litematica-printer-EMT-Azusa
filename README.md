@@ -8,7 +8,7 @@
 
 投影打印机 · 球形放置 / 平面无边界挖掘 / 发包限流 / 自动工具切换 / 简单排流体 / 破基岩
 
-当前版本：**litematica-printer-EMT-Azusa-dt261001u-26.2** ｜ 游戏版本：Minecraft **26.2** + Fabric ｜ 许可：**AGPL-3.0**
+当前版本：**litematica-printer-EMT-Azusa-dt261001u-26.2** ｜ 游戏版本：Minecraft **26.2** + Fabric ｜ 许可：**MIT-NC**
 
 仓库地址：`https://github.com/sd-dt/litematica-printer-EMT-Azusa`
 
@@ -123,4 +123,4 @@ powershell -File scripts/verify-rebuild.ps1 -Line emt-260925
 * EMT 分支与本次改写所基于的基线：[MoMortis](https://github.com/MoMortis/litematica-printer-EMT) 的 **litematica-printer-EMT (EMT+260925)**
 * 本改版作者：**sd_dt**、**MoMortis**、**deepseekfl4.1**
 
-本项目沿用上游许可：**AGPL-3.0**。你可以自由使用、修改、再分发，但**必须保留同样的许可与署名**，并且分发修改版时**必须提供完整源码**。
+本项目许可：**MIT-NC**（MIT + No Claude）。你可以自由使用、修改、再分发，但必须保留版权与许可声明，且不得用于 Anthropic 的 Claude 相关产品或模型。
